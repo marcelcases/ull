@@ -1,6 +1,7 @@
 {
   "name": "ull",
   "private": true,
+  "license": "MIT",
   "scripts": {
     "start": "./ull",
     "build": "esbuild ull.mjs --bundle --platform=node --format=esm --target=node24 --external:highlight.js --external:pngjs --external:jpeg-js --outfile=.ull.mjs",

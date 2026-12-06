@@ -32,3 +32,7 @@ Run `./ull <project>` directly after building. Ull has no configuration, persist
 Ull watches visible and shallow folders, coalesces bursts, and checks for changes in unwatched folders every eight seconds when idle. Highlighting loads on demand; the editor remains usable while colors are pending.
 
 The runtime and dependencies are local. Remove `node_modules`, `.npm-cache` and `.runtime` to remove them. No daemon is installed.
+
+## License
+
+Ull is licensed under the [MIT License](LICENSE). Third-party dependencies retain their own licenses.
