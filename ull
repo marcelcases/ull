@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+
+launcher=$(realpath -- "$0")
+home=$(dirname -- "$launcher")
+unset NODE_OPTIONS NODE_COMPILE_CACHE NODE_V8_COVERAGE
+export NODE_DISABLE_COMPILE_CACHE=1
+exec "$home/node_modules/.bin/node" "$home/.ull.mjs" "$@"

@@ -1,0 +1,1567 @@
+#!/usr/bin/env node
+import { basename, dirname, extname, join, resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { watch, statSync, readFileSync } from 'node:fs';
+import { runApp, paint, text, drawImage, truncate, widthOf, clusterAt, clusterEnd, createKeyReader } from 'tui';
+import { tree, scanProject, git, diff, parseStatus, gitStatusLabel, gitStatusColors, projectPathLabel } from './project.mjs';
+import { clean, display, readDocument, syncDocument, saveDocument, SaveConflict, layout, indexAt, edit, redo, selectWord, selectLine, gotoLine } from './editor.mjs';
+import { loadMedia, mediaType, viewport } from './preview.mjs';
+import { drawCorners, drawPill, drawZoomIcon, drawFilterIcon, drawFolderChevron, probeGraphics } from './corners.mjs';
+import { groupChanges, sortChanges, parsePatch, visiblePatch, createInbox, createLocalChanges } from './review.mjs';
+import { lastEdited } from './time.mjs';
+import { resizeGuide } from './resize-guide.mjs';
+import { literalSearch, lowerBound } from './search.mjs';
+const grammars = {
+  javascript: () => import('highlight.js/lib/languages/javascript'),
+  typescript: () => import('highlight.js/lib/languages/typescript'),
+  json: () => import('highlight.js/lib/languages/json'),
+  bash: () => import('highlight.js/lib/languages/bash'),
+  python: () => import('highlight.js/lib/languages/python'),
+  markdown: () => import('highlight.js/lib/languages/markdown'),
+};
+// Load only the grammar the user opens, after the first editor frame.
+const loadedGrammars = new Map();
+function highlighter(language) {
+  if (!loadedGrammars.has(language)) loadedGrammars.set(language, Promise.all([
+    import('highlight.js/lib/core'), grammars[language](),
+  ]).then(([{ default: hl }, { default: grammar }]) => { hl.registerLanguage(language, grammar); return hl; }));
+  return loadedGrammars.get(language);
+}
+const extensions = { js: 'javascript', mjs: 'javascript', cjs: 'javascript', ts: 'typescript', json: 'json', sh: 'bash', py: 'python', md: 'markdown' };
+const syntax = { keyword: '#bc9df8', string: '#9ddbaf', number: '#f5bc83', comment: '#81939d', literal: '#f5bc83', title: '#82c6fc', built_in: '#82c6fc', attr: '#82c6fc', section: '#b5efde', meta: '#a3a6e9' };
+const scrollTrack = '#2c323b', scrollThumb = '#697482';
+const C = { bar: '#202328', canvas: '#14171b', gap: '#0f1115', header: '#23272e', chip: '#444c58', active: '#2c333b', line: '#20262c', selection: '#25434a', ink: '#e1e6eb', muted: '#a0aab6', mint: '#a4ebd3', warm: '#f2be88', red: '#f2a4a8' };
+const root = resolve(process.argv[2] ?? '.');
+const rootLabel = display(projectPathLabel(root, homedir()));
+if (!statSync(root, { throwIfNoEntry: false })?.isDirectory()) { console.error('ull: expected a project directory'); process.exit(1); }
+const expanded = new Set(), watches = new Map(), stamps = new Map(), pulse = new Map(), docs = new Map();
+let changeTimes = new Map();
+const inbox = createInbox(), localChanges = createLocalChanges(mark), localPaths = new Set();
+let localBaseline = false, pendingFullScan = false;
+const changeList = () => isGit ? changes : localChanges.list();
+const groupKey = group => JSON.stringify(group.parts);
+let files = [], changes = [], focus = 'tree', view = { type: 'empty' }, zoomed = false;
+let treeIndex = 0, treeTop = 0, gitTop = 0, treeScrolled = false, gitScrolled = false;
+const treeWheel = { get top() { return treeTop; }, set top(value) { treeTop = value; treeScrolled = true; } };
+const gitWheel = { get top() { return gitTop; }, set top(value) { gitTop = value; gitScrolled = true; } };
+let message = '', isGit = false, first = true;
+let filterReads;
+let railRatio, projectRatio, dividerDrag;
+const guide = resizeGuide();
+const visibleGitChange = ({ path }) => !filterReads || filterReads.has(path) || inbox.isUnread(path);
+let gitDir, gitWatch, rawStatus, treeVersion = '', indexVersion = '', poll, activity = Date.now();
+let ctrlHeld = false, prefixMode = false, textPointer = false, ageTimer, ageDeadline;
+let rootPinned = false, rootHoverSuppressed = false, rootCopied = false, rootCopyTimer;
+let prompt, textDrag, horizontalDrag, search, lastQuery = '';
+const multiClick = { at: 0, count: 1, row: -1, path: '' };
+const menuVisible = () => !prompt && !finding() && (ctrlHeld || prefixMode);
+const watched = new Set();
+let app, geometry, debounce, pulseTimer, job, busy = false, pending = false, openID = 0, quitArmed = false, conflict;
+const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
+const box = (x, y, columns, rows) => ({ x, y, columns: Math.max(0, columns), rows: Math.max(0, rows) });
+const dirty = doc => doc.value !== doc.original;
+const stampAt = path => {
+  const s = statSync(path, { throwIfNoEntry: false });
+  return s ? `${s.ino}:${s.mtimeMs}:${s.ctimeMs}:${s.size}` : '';
+};
+const mtimeOf = stamp => stamp ? Number(stamp.split(':')[1]) : undefined;
+function modifiedAt(stamp) {
+  const [, mtime, ctime] = stamp.split(':');
+  return Math.max(Number(mtime), Number(ctime));
+}
+function directoryTime(path) {
+  let dir = dirname(join(root, path));
+  while (dir.startsWith(root) && dir !== root) {
+    const stamp = stampAt(dir);
+    if (stamp) return modifiedAt(stamp);
+    dir = dirname(dir);
+  }
+  return modifiedAt(stampAt(root));
+}
+function mark(path) {
+  if (!path) return;
+  pulse.set(path, Date.now() + 1200);
+  clearTimeout(pulseTimer);
+  pulseTimer = setTimeout(() => { pulse.clear(); app.redraw(); }, 1250);
+}
+function scheduleRefresh(path = '') {
+  if (!isGit) localPaths.add(path);
+  activity = Date.now();
+  debounce ??= setTimeout(() => { debounce = undefined; void refresh(); }, 45);
+}
+function watchFolders() {
+  const wanted = new Set(['', ...files.filter(f => f.folder && expanded.has(f.path)).map(f => f.path), ...watched]);
+  for (const [dir, watcher] of watches) if (!wanted.has(dir)) { watcher.close(); watches.delete(dir); }
+  for (const dir of wanted) if (!watches.has(dir)) {
+    try {
+      const watcher = watch(join(root, dir), { persistent: false }, (_event, file) => {
+        if (file && /^(?:\.git|node_modules|\.npm-cache|\.runtime|\.ull\.mjs|\.ull-.*\.tmp)$/.test(file)) return;
+        scheduleRefresh(file ? join(dir, file) : dir);
+      });
+      watcher.on('error', () => { watcher.close(); watches.delete(dir); });
+      watches.set(dir, watcher);
+    } catch { /* Directory disappeared. */ }
+  }
+}
+function scanTree() {
+  const selected = files[treeIndex]?.path;
+  files = tree(root, expanded);
+  const index = files.findIndex(file => file.path === selected);
+  treeIndex = index >= 0 ? index : clamp(treeIndex, 0, files.length - 1);
+  watchFolders();
+}
+function watchBackground() {
+  // Avoid a recursive OS watch: it would walk node_modules and every ignored build tree.
+  const shallow = tree(root, new Set(files.filter(f => f.folder && f.depth === 0).slice(0, 64).map(f => f.path)));
+  watched.clear();
+  for (const f of shallow) if (f.folder && f.depth === 0 && watched.size < 128) watched.add(f.path);
+  for (const f of shallow) if (f.folder && watched.size < 128) watched.add(f.path);
+  watchFolders();
+}
+function gitVersion() {
+  if (!gitDir) return '';
+  const head = join(gitDir, 'HEAD');
+  const ref = readFileSync(head, 'utf8').trim().match(/^ref: (refs\/.+)$/)?.[1];
+  return `${stampAt(join(gitDir, 'index'))}:${stampAt(head)}:${ref ? stampAt(join(gitDir, ref)) : ''}:${stampAt(join(gitDir, 'packed-refs'))}`;
+}
+function watchGit(path) {
+  gitDir = path;
+  try {
+    gitWatch = watch(path, { persistent: false }, (_event, file) => {
+      if (!file || /^(index|HEAD|packed-refs|refs)$/.test(file)) scheduleRefresh();
+    });
+    gitWatch.on('error', () => gitWatch.close());
+  } catch { /* The fallback scan remains active. */ }
+}
+function scanLocalChanges(full) {
+  const scopes = !localBaseline || full || localPaths.has('') ? [''] : [...localPaths];
+  localPaths.clear();
+  if (!scopes.length) return false;
+  let changed = false;
+  for (const scope of scopes) changed = localChanges.update(scanProject(root, scope), scope) || changed;
+  localBaseline = true;
+  watched.clear();
+  for (const path of localChanges.directories) {
+    if (path) watched.add(path);
+    if (watched.size >= 128) break;
+  }
+  watchFolders();
+  return changed;
+}
+async function refresh(full = false) {
+  if (busy) { pending = true; pendingFullScan ||= full; return; }
+  busy = true;
+  let redraw = first;
+  try {
+    scanTree();
+    const nextTree = files.map(f => f.path + (f.folder ? '/' : '')).join('\0');
+    if (treeVersion !== nextTree) { redraw = true; treeVersion = nextTree; if (isGit) watchBackground(); }
+    const next = new Map();
+    const track = path => {
+      if (next.has(path)) return;
+      try {
+        const stamp = stampAt(join(root, path));
+        next.set(path, stamp);
+        if (!first && stamps.get(path) !== stamp) { mark(path); redraw = true; }
+      } catch { /* The file may disappear during a scan. */ }
+    };
+    for (const file of files) if (!file.folder) track(file.path);
+    if (isGit) {
+      const status = await git(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all']);
+      let orderChanged = rawStatus !== status;
+      if (orderChanged) {
+        changes = groupChanges(parseStatus(status));
+        rawStatus = status;
+      }
+      const times = new Map();
+      for (const { path } of changes) {
+        track(path);
+        const stamp = next.get(path) ?? '';
+        const previous = changeTimes.get(path);
+        if (previous?.stamp === stamp) times.set(path, previous);
+        else {
+          const time = stamp ? modifiedAt(stamp) : previous?.stamp || stamps.get(path) ? Date.now() : directoryTime(path);
+          times.set(path, { stamp, time });
+          orderChanged = true;
+        }
+      }
+      changeTimes = times;
+      if (orderChanged) {
+        inbox.update(changes, next);
+        sortChanges(changes, changeTimes);
+        redraw = true;
+      }
+      const nextIndex = gitVersion();
+      indexVersion = nextIndex;
+      if (view.type === 'diff' || view.type === 'diff-cleared') {
+        const current = changes.find(group => group.path === view.path);
+        if (current && (view.type === 'diff-cleared' || view.token !== patchToken(current, nextIndex, next.get(current.path)))) {
+          void showDiff(current, { keep: true, stamp: next.get(current.path) });
+        } else if (!current && view.type === 'diff') {
+          openID++; view = { ...view, type: 'diff-cleared', patch: null, content: [{ type: 'meta', text: 'This change is no longer present.' }], top: 0 }; redraw = true;
+        }
+      }
+    } else redraw = scanLocalChanges(full) || redraw;
+    if (view.path && view.type !== 'diff' && view.type !== 'diff-cleared') {
+      const { path } = view;
+      track(path);
+      const stamp = next.get(path);
+      view.mtime = mtimeOf(stamp);
+      if (view.type === 'editor' && !first && stamps.get(path) !== stamp) {
+        view.doc = syncDocument(view.doc);
+        docs.set(path, view.doc);
+      }
+    }
+    stamps.clear();
+    for (const entry of next) stamps.set(...entry);
+    first = false;
+  } catch (error) { message = 'Refresh failed: ' + error.message.split('\n')[0]; redraw = true; }
+  finally {
+    busy = false;
+    if (redraw) app.redraw();
+    if (pending) {
+      const full = pendingFullScan;
+      pending = pendingFullScan = false;
+      void refresh(full);
+    }
+    clearTimeout(poll);
+    poll = setTimeout(() => refresh(!isGit), Date.now() - activity < 8000 ? 2200 : 8000).unref();
+  }
+}
+function patchToken(group, index, stamp) {
+  return JSON.stringify([groupKey(group), group.parts.some(row => row.kind !== 'new') ? index : '', stamp ?? '']);
+}
+async function readPatch(group) {
+  const stagedOnly = group.parts.length === 1 && group.parts[0].kind === 'staged';
+  return Promise.all(group.parts.map(async row => {
+    if (row.kind === 'new') {
+      const path = join(root, row.path);
+      try {
+        const doc = readDocument(path);
+        return { kind: 'new', raw: doc.value.replace(/\n$/, ''), added: true };
+      }
+      catch { return { kind: 'new', raw: 'Untracked binary or large file — open it from Project.' }; }
+    }
+    return { kind: row.kind, raw: await diff(root, row), jump: stagedOnly || row.kind === 'worktree' || row.kind === 'conflict' };
+  }));
+}
+async function showDiff(group, { keep = false, stamp, read = false } = {}) {
+  if (!keep) { job?.abort(); message = ''; gitScrolled = false; }
+  let currentStamp = stamp;
+  if (currentStamp === undefined) try { currentStamp = stampAt(join(root, group.path)); } catch { /* File disappeared. */ }
+  const previous = keep ? view : {};
+  const token = patchToken(group, indexVersion, currentStamp);
+  const mtime = mtimeOf(currentStamp);
+  const sameFile = (view.type === 'diff' || view.type === 'diff-cleared') && view.path === group.path;
+  const unread = read && inbox.isUnread(group.path);
+  const reading = unread || sameFile && view.reading;
+  const activeFilter = filterReads;
+  view = { ...previous, type: 'diff', path: group.path, token, mtime, reading, gitParts: group.parts, top: previous.top ?? 0, left: previous.left ?? 0, folds: previous.folds ?? new Set(), content: previous.content ?? [{ type: 'meta', text: 'Loading diff…' }] };
+  const id = ++openID;
+  try {
+    const sections = await readPatch(group);
+    if (id !== openID) return;
+    view.patch = parsePatch(sections);
+    if (read && inbox.acknowledge(group, currentStamp) && activeFilter === filterReads) activeFilter?.add(group.path);
+    view.content = visiblePatch(view.patch, view.folds);
+    view.top = clamp(view.top, 0, view.content.length - 1);
+    void colorPatch(view);
+  } catch { if (id === openID) { view.patch = null; view.content = [{ type: 'meta', text: 'Diff unavailable or too large.' }]; } }
+  if (id === openID) app?.redraw();
+}
+const fromChanges = () => view.type === 'diff' || view.type === 'diff-cleared' || Boolean(view.localChange);
+function openChange(entry, read = false) {
+  if (isGit) { void showDiff(entry, { read }); return; }
+  gitScrolled = false;
+  if (entry.code === 'D') {
+    openID++; job?.abort(); message = '';
+    view = { type: 'error', path: entry.path, error: 'File deleted' };
+  } else openFile(entry);
+  view.localChange = entry;
+  if (read) localChanges.acknowledge(entry);
+}
+function nextUnread() {
+  if (view.localChange) return localChanges.list().find(entry => entry.path !== view.path);
+  if (view.type === 'diff' && view.reading && view.patch) return inbox.next(changes, view.path);
+}
+function openNextChange() {
+  const group = nextUnread();
+  if (!group) return;
+  focus = 'main';
+  openChange(group, true);
+}
+async function renderMedia(state, reload = true) {
+  job?.abort();
+  const controller = job = new AbortController();
+  if (reload) { state.image = null; state.error = ''; }
+  try {
+    const pixels = reload || !state.pixels ? await loadMedia(join(root, state.path), state.page, state.zoom, controller.signal) : state.pixels;
+    if (controller.signal.aborted) return;
+    state.pixels = pixels;
+    state.image = viewport(pixels, state.zoom, state.x, state.y);
+  } catch (error) { if (!controller.signal.aborted) state.error = error.message; }
+  app?.redraw();
+}
+function browseFiles(direction, source = fromChanges() ? 'git' : view.path ? 'tree' : focus) {
+  const inGit = source === 'git';
+  const rows = inGit ? changeList() : files;
+  const active = rows.findIndex(row => row.path === view.path);
+  for (let i = (active < 0 && direction < 0 ? rows.length : active) + direction; i >= 0 && i < rows.length; i += direction) {
+    const row = rows[i];
+    if (row.folder || inGit && isGit && !visibleGitChange(row)) continue;
+    if (inGit) { focus = 'git'; openChange(row, !isGit); }
+    else { treeIndex = i; focus = 'tree'; openFile(row); }
+    return true;
+  }
+  return false;
+}
+function alignTree(path) {
+  if (!files.some(file => file.path === path)) {
+    for (let parent = dirname(path); parent !== '.' && parent !== dirname(parent); parent = dirname(parent)) expanded.add(parent);
+    scanTree();
+  }
+  const index = files.findIndex(file => file.path === path);
+  if (index >= 0) treeIndex = index;
+}
+function openFile(file) {
+  if (!file) return;
+  treeScrolled = false;
+  if (file.folder) {
+    if (expanded.has(file.path)) expanded.delete(file.path); else expanded.add(file.path);
+    scanTree(); return;
+  }
+  message = ''; openID++; job?.abort();
+  const { path } = file;
+  let mtime;
+  try { mtime = mtimeOf(stampAt(join(root, path))); } catch { /* File disappeared. */ }
+  if (mediaType(path)) {
+    focus = 'main';
+    view = { type: 'media', path, mtime, page: 1, zoom: 1, x: 0.5, y: 0.5, pdf: /\.pdf$/i.test(path) };
+    void renderMedia(view);
+  } else {
+    try {
+      const cached = docs.get(path);
+      const doc = cached ? syncDocument(cached) : readDocument(join(root, path));
+      docs.set(path, doc);
+      for (const [name, candidate] of docs) if (name !== path && !dirty(candidate) && !candidate.undo.length) docs.delete(name);
+      view = { type: 'editor', path, mtime, doc, editing: false };
+    } catch (error) { view = { type: 'error', path, mtime, error: error.message }; }
+  }
+}
+
+const entities = { amp: '&', lt: '<', gt: '>', quot: '"', '#x27': "'" };
+let syntaxTimer;
+function highlighted(doc, lines) {
+  const language = extensions[extname(doc.path).slice(1)];
+  if (!language || doc.value.length > 96000) return null;
+  if (doc.syntaxValue !== doc.value && doc.requestedSyntax !== doc.value) {
+    const value = doc.requestedSyntax = doc.value;
+    if (syntaxTimer) {
+      clearTimeout(syntaxTimer.timer);
+      syntaxTimer.doc.requestedSyntax = undefined;
+      doc.requestedSyntax = value;
+    }
+    const timer = setTimeout(async () => {
+      syntaxTimer = undefined;
+      try {
+        const hl = await highlighter(language);
+        if (doc.value !== value) return;
+        doc.syntaxLines = tokenize(hl, language, value);
+        doc.syntaxSource = lines;
+        doc.syntaxValue = value;
+        if (view.doc === doc) app.redraw();
+      } catch { /* Keep plain text available. */ }
+    }, doc.syntaxLines ? 85 : 0);
+    syntaxTimer = { timer, doc };
+  }
+  return doc.syntaxLines;
+}
+function tokenize(hl, language, value) {
+    const html = hl.highlight(value, { language, ignoreIllegals: true }).value;
+    const rows = [[]], stack = [];
+    let row = 0;
+    for (const match of html.matchAll(/<span class="([^"]*)">|<\/span>|[^<]+/g)) {
+      if (match[1]) stack.push(syntax[match[1].split(' ')[0].replace(/^hljs-/, '')]);
+      else if (match[0] === '</span>') stack.pop();
+      else {
+        const bits = match[0].replace(/&(amp|lt|gt|quot|#x27);/g, (_, key) => entities[key]).split('\n');
+        for (const [i, bit] of bits.entries()) {
+          if (i) rows[++row] = [];
+          if (bit) rows[row].push({ value: bit, fg: stack.at(-1) });
+        }
+      }
+    }
+    return rows;
+}
+async function colorPatch(state) {
+  const language = extensions[extname(state.path).slice(1)];
+  const patch = state.patch;
+  if (!language || patch.reduce((n, row) => n + row.text.length, 0) > 96000) return;
+  try {
+    const hl = await highlighter(language);
+    if (view !== state || state.patch !== patch) return;
+    await new Promise(resolve => setImmediate(resolve));
+    if (view !== state || state.patch !== patch) return;
+    let hunk = [];
+    function apply() {
+      for (const skip of ['add', 'del']) {
+        const side = hunk.filter(row => row.type !== skip);
+        if (!side.length) continue;
+        const colors = tokenize(hl, language, side.map(row => row.text).join('\n'));
+        side.forEach((row, i) => { if (!row.syntax || row.type === 'context' && skip === 'del') row.syntax = colors[i]; });
+      }
+      hunk = [];
+    }
+    for (const row of patch) {
+      if (['add', 'del', 'context'].includes(row.type)) hunk.push(row);
+      else if (row.type === 'hunk' || row.type === 'section') apply();
+    }
+    apply();
+    app.redraw();
+  } catch { /* The uncolored patch is still usable. */ }
+}
+function scroll(index, top, rows) { return clamp(Math.max(index - Math.max(0, rows - 1), Math.min(index, top)), 0, index); }
+function setTextPointer(enabled) {
+  if (!process.stdout.isTTY || textPointer === enabled) return;
+  textPointer = enabled;
+  process.stdout.write(`\x1b]22;${enabled ? 'text' : ''}\x1b\\`);
+}
+function updatePointer(x, y) {
+  const body = geometry?.body;
+  setTextPointer(Boolean(body && view.type === 'editor' && !conflict && !dividerDrag && !prefixMode && x >= geometry.gutter && x < body.x + body.columns && y >= body.y && y < body.y + body.rows));
+}
+function scheduleAge(deadline) {
+  if (deadline === ageDeadline) return;
+  clearTimeout(ageTimer);
+  ageDeadline = deadline;
+  if (deadline !== undefined) ageTimer = setTimeout(() => {
+    ageDeadline = undefined;
+    app.redraw();
+  }, clamp(Math.ceil(deadline - Date.now()), 1, 2 ** 31 - 1)).unref();
+}
+let scrollIndicator;
+function scrollActivity(surface) {
+  if (surface !== scrollIndicator?.surface) {
+    clearTimeout(scrollIndicator?.leftTimer);
+    clearTimeout(scrollIndicator?.topTimer);
+    scrollIndicator = surface && { surface, left: surface.left, top: surface.top };
+  }
+  const state = scrollIndicator;
+  if (!state) return {};
+  for (const [axis, timer] of [['left', 'leftTimer'], ['top', 'topTimer']]) {
+    if (surface[axis] === state[axis]) continue;
+    state[axis] = surface[axis];
+    clearTimeout(state[timer]);
+    state[timer] = setTimeout(() => { state[timer] = undefined; app.redraw(); }, 650).unref();
+  }
+  return state;
+}
+function draw(frame) {
+  const hadRootTooltip = Boolean(geometry?.rootTooltip);
+  frame.graphics = graphics;
+  const { columns: w, rows: h } = frame.rect;
+  if (w < 20 || h < 7) {
+    geometry = undefined;
+    rootPinned = rootHoverSuppressed = false;
+    cancelDividerDrag();
+    scheduleAge(undefined);
+    setTextPointer(false);
+    text(frame, 0, 0, 'Ull · resize pane');
+    return;
+  }
+  const top = 1, end = h, left = 1, right = w - 1;
+  const width = right - left - 2, height = end - top;
+  const minRail = 17, maxRail = Math.min(Math.floor(width * 0.55), width - 24);
+  const minGitY = top + 5, maxGitY = end - 4;
+  const rail = zoomed || w < 46 || h < 12 ? 0 : clamp(railRatio === undefined ? Math.min(34, Math.floor(w * 0.29)) : Math.round(railRatio * width), minRail, maxRail);
+  const mainX = rail ? left + rail + 2 : left;
+  const gitY = clamp(projectRatio === undefined ? Math.floor(h * 0.57) : top + Math.round(projectRatio * height), minGitY, maxGitY);
+  const projectPane = box(left, top, rail, gitY - top - 1);
+  const gitPane = box(left, gitY, rail, end - gitY);
+  const mainPane = box(mainX, top, right - mainX, end - top);
+  const projectRows = Math.max(0, projectPane.rows - 1), gitRows = Math.max(0, gitPane.rows - 1);
+  const find = finding();
+  const doc = view.type === 'editor' ? view.doc : null;
+  const editor = doc && layout(doc);
+  const gutter = mainX + 6, mapX = right - 2, diffGutter = mainX + 13;
+  const rows = mainPane.rows - 1 - Number(Boolean(find || prompt));
+  const editorColumns = n => Math.max(1, (editor.lines.length > n ? mapX : right) - gutter - 1);
+  const codeColumns = Math.max(1, mapX - diffGutter);
+  if (view.content && view.widestOf !== view.content) {
+    let widest = 0;
+    for (const line of view.content) if (isDiffLine(line)) {
+      widest = Math.max(widest, widthOf(display(line.text)));
+    }
+    view.widestOf = view.content;
+    view.widest = widest;
+  }
+  const diffOverflow = view.content ? Math.max(0, view.widest - codeColumns) : 0;
+  const hasHorizontal = editor ? editor.widest > editorColumns(rows) : diffOverflow > 0;
+  const bodyRows = Math.max(0, rows - Number(hasHorizontal && Boolean(find || prompt)));
+  const body = box(mainX, top + 1, mainPane.columns, bodyRows);
+  const columns = editor ? editorColumns(bodyRows) : codeColumns;
+  const maxLeft = editor ? Math.max(0, editor.widest - columns) : diffOverflow;
+  const surface = doc ?? (view.content ? view : undefined);
+  if (surface) surface.left = clamp(surface.left ?? 0, 0, maxLeft);
+  const activity = scrollActivity(surface);
+  geometry = { projectPane, gitPane, mainPane, projectRows, gitRows, body, gutter, maxLeft, editorColumns: editor ? columns : undefined };
+  if (rail) geometry.dividers = {
+    vertical: box(left + rail, top, 2, height), horizontal: box(left, gitY - 1, rail, 1),
+    rail, gitY, left, top, width, height, minRail, maxRail, minGitY, maxGitY,
+  };
+  else { rootPinned = rootHoverSuppressed = false; cancelDividerDrag(); }
+  const label = (x, y, value, fg = C.ink, bold = false, clip = frame.rect, bg = C.canvas, underline = false) => {
+    if (y >= 0 && y < h && x < w) text(frame, x, y, truncate(display(value), Math.max(0, clip.x + clip.columns - x)), { fg, bg, bold, underline }, clip);
+  };
+  const chip = (rect, value, bg = C.chip, fg = C.ink, outside = C.header) => {
+    paint(frame, rect, { bg });
+    drawPill(frame, rect, outside, bg);
+    label(rect.x + Math.floor((rect.columns - widthOf(value)) / 2), rect.y, value, fg, true, rect, bg);
+  };
+  const toggleColors = active => active ? [C.ink, C.header] : [C.chip, C.ink];
+  paint(frame, frame.rect, { bg: C.gap });
+  paint(frame, mainPane, { bg: C.canvas });
+  if (rail) {
+    geometry.projectTitle = box(left, top, rail, 1);
+    const clip = box(left, top, rail - 1, end - top);
+    const allChanges = changeList();
+    const count = String(allChanges.length), countWidth = count.length + 2;
+    const filter = isGit ? box(left + rail - 5, gitY, 4, 1) : undefined;
+    const countX = (filter ? filter.x - 1 : left + rail - 1) - countWidth;
+    for (const [pane, title] of [[projectPane, display(basename(root)) || root], [gitPane, 'Changes']]) {
+      paint(frame, pane, { bg: C.canvas });
+      paint(frame, box(pane.x, pane.y, pane.columns, 1), { bg: C.header });
+      label(left + 1, pane.y, title, C.ink, true, pane === gitPane ? box(left, gitY, countX - left, 1) : clip, C.header);
+    }
+    if (filter) {
+      const [filterBg, filterFg] = toggleColors(filterReads);
+      chip(filter, frame.graphics ? ' ' : '≡', filterBg, filterFg);
+      if (frame.graphics) drawFilterIcon(frame, filter.x + 1, gitY, filterBg, filterFg);
+      geometry.gitFilter = filter;
+    }
+    chip(box(countX, gitY, countWidth, 1), count);
+    const fromGit = fromChanges();
+    const gitList = filterReads ? allChanges.filter(visibleGitChange) : allChanges;
+    geometry.gitList = gitList;
+    treeTop = clamp(treeTop, 0, Math.max(0, files.length - projectRows));
+    if (!treeScrolled) treeTop = scroll(treeIndex, treeTop, projectRows);
+    const gitSelected = fromGit ? gitList.findIndex(file => file.path === view.path) : -1;
+    gitTop = clamp(gitTop, 0, Math.max(0, gitList.length - gitRows));
+    if (!gitScrolled && gitSelected >= 0) gitTop = scroll(gitSelected, gitTop, gitRows);
+    const row = (y, file, prefix, shown, color) => {
+      const live = (pulse.get(file.path) ?? 0) > Date.now();
+      const modified = docs.has(file.path) && dirty(docs.get(file.path));
+      const change = Boolean(file.parts || file.code), highlighted = change && live;
+      const bg = highlighted ? C.chip : shown ? '#353940' : C.canvas;
+      if (shown || highlighted) paint(frame, box(left, y, rail, 1), { bg });
+      label(left, y, live ? '▏' : modified ? '•' : ' ', live ? C.mint : modified ? C.warm : C.muted, true, clip, bg);
+      if (change) {
+        for (const [i, code] of [...prefix.trimEnd()].entries()) label(left + 1 + i, y, code, gitStatusColors[code] ?? C.muted, false, clip, bg);
+      } else label(left + 1, y, prefix, live ? C.mint : color, false, clip, bg);
+      const nameClip = change ? box(left, top, rail - 3, end - top) : clip;
+      label(left + 1 + widthOf(prefix), y, file.name ?? file.path, C.ink, shown || highlighted, nameClip, bg);
+      if (change && (!isGit || inbox.isUnread(file.path))) label(left + rail - 2, y, '●', '#ffffff', true, clip, bg);
+      if (file.folder && frame.graphics) drawFolderChevron(frame, left + widthOf(prefix) - 1, y, expanded.has(file.path), bg, C.muted);
+    };
+    files.slice(treeTop, treeTop + projectRows).forEach((file, i) => {
+      const disclosure = file.folder ? frame.graphics ? '  ' : expanded.has(file.path) ? '⌄ ' : '› ' : '  ';
+      row(top + 1 + i, file, '  '.repeat(Math.min(file.depth, 6)) + disclosure, !fromGit && view.path === file.path, C.muted);
+    });
+    gitList.slice(gitTop, gitTop + gitRows).forEach((file, i) => {
+      const codes = file.parts ? [...new Set(file.parts.map(part => part.code))].join('') : file.code;
+      row(gitY + 1 + i, file, `${codes} `, fromGit && view.path === file.path, C.warm);
+    });
+    if (!gitList.length) {
+      const hint = !isGit ? (rail < 19 ? 'No Git repo' : 'No Git repository') : filterReads ? 'No unread files' : 'Working tree clean';
+      label(left + 1, gitY + 1, hint, C.muted, false, clip, C.canvas);
+    }
+  }
+  const name = view.path ?? '';
+  const unsaved = doc && dirty(doc);
+  const badge = unsaved ? '● Unsaved · Ctrl+S' : doc?.conflict ? 'Changed on disk' : '';
+  const status = view.type === 'media' ? ` · ${Math.round(view.zoom * 100)}%${view.pdf ? ` · page ${view.page}` : ''}` : '';
+  const zoomButton = box(right - 5, top, 4, 1);
+  const controlsEnd = zoomButton.x - 1;
+  const badgeX = controlsEnd - widthOf(badge);
+  const mainHeader = C.header;
+  paint(frame, box(mainX, top, mainPane.columns, 1), { bg: mainHeader });
+  const [zoomBg, zoomFg] = toggleColors(zoomed);
+  chip(zoomButton, frame.graphics ? ' ' : zoomed ? '❐' : '⛶', zoomBg, zoomFg);
+  if (frame.graphics) drawZoomIcon(frame, zoomButton.x + 1, top, zoomed, zoomBg, zoomFg);
+  geometry.zoomButton = zoomButton;
+  const showBadge = badge && badgeX > mainX + 6;
+  let titleEnd = showBadge ? badgeX - 1 : controlsEnd;
+  let ageNext;
+  const age = view.type !== 'diff-cleared' && lastEdited(view.mtime);
+  function placeAge(end, minX) {
+    if (!age) return;
+    const value = [age.text, age.compact].filter(Boolean).map(s => `Last edited ${s}`).find(s => widthOf(s) <= end - minX);
+    if (!value) return;
+    const x = end - widthOf(value);
+    label(x, top, value, C.muted, false, mainPane, mainHeader);
+    ageNext = age.next;
+    return x;
+  }
+  const next = nextUnread();
+  if (fromChanges() && titleEnd - mainX >= 15) {
+    let infoEnd = titleEnd;
+    if (next && infoEnd - mainX >= 17) {
+      const nextWidth = mainPane.columns < 55 ? 6 : 8;
+      const button = box(infoEnd - nextWidth, top, nextWidth, 1);
+      chip(button, 'Next');
+      geometry.nextButton = button;
+      infoEnd = button.x;
+    }
+    const parts = view.gitParts ?? [];
+    const localStatus = { A: 'Created', M: 'Modified', D: 'Deleted' }[view.localChange?.code];
+    const state = truncate(localStatus ?? (view.type === 'diff' ? gitStatusLabel(parts) : 'No change'), Math.max(0, infoEnd - mainX - 8));
+    const gap = 3;
+    const ageX = state ? placeAge(infoEnd - 1, mainX + 4 + widthOf(state) + gap) : undefined;
+    const stateX = (ageX === undefined ? infoEnd - 1 : ageX - gap) - widthOf(state);
+    if (state && view.type === 'diff' && parts.length > 1) {
+      const stateClip = box(stateX, top, widthOf(state), 1);
+      label(stateX, top, state.slice(0, 6), gitStatusColors[parts[0].code] ?? C.muted, false, stateClip, mainHeader);
+      label(stateX + 6, top, state.slice(6, 9), C.muted, false, stateClip, mainHeader);
+      label(stateX + 9, top, state.slice(9), gitStatusColors[parts[1].code] ?? C.muted, false, stateClip, mainHeader);
+    } else if (state) label(stateX, top, state, gitStatusColors[view.localChange?.code ?? (view.type === 'diff' ? parts[0]?.code : undefined)] ?? C.muted, false, mainPane, mainHeader);
+    titleEnd = (state ? stateX : infoEnd) - 1;
+  } else {
+    const ageX = placeAge(titleEnd - 1, mainX + 5);
+    if (ageX !== undefined) titleEnd = ageX - 1;
+  }
+  scheduleAge(ageNext);
+  label(mainX + 1, top, `${clean(name)}${status}`, C.ink, true, box(mainX, top, titleEnd - mainX, 1), mainHeader);
+  if (showBadge) label(badgeX, top, badge, C.warm, true, mainPane, mainHeader);
+  if (doc) {
+    const { lines, offsets, row, col } = editor;
+    const map = lines.length > body.rows;
+    geometry.editorMap = map;
+    const available = columns;
+    const editing = focus === 'main' && view.editing;
+    const colors = highlighted(doc, lines);
+    const matches = currentSearch();
+    const searchBg = index => matchBackground(matches, index);
+    const low = Math.min(doc.cursor, doc.anchor), high = Math.max(doc.cursor, doc.anchor);
+    for (let i = doc.top; i < Math.min(lines.length, doc.top + body.rows); i++) {
+      const y = body.y + i - doc.top;
+      const baseBg = i === row && editing ? C.line : C.canvas;
+      if (i === row && editing) paint(frame, box(mainX, y, body.columns, 1), { bg: baseBg });
+      label(mainX + 1, y, String(i + 1).padStart(4), C.muted, false, frame.rect, baseBg);
+      let x = 0, offset = offsets[i];
+      for (const span of (doc.syntaxSource?.[i] === lines[i] && colors?.[i]) || [{ value: lines[i] }]) {
+        if (!/[^\x20-\x7e]/.test(span.value)) {
+          const endX = x + span.value.length;
+          const from = Math.max(0, doc.left - x), to = Math.min(span.value.length, doc.left + available - x);
+          const a = clamp(low - offset, from, to), b = clamp(high - offset, from, to);
+          const write = (start, end, bg) => {
+            if (start < end) text(frame, gutter + x + start - doc.left, y, span.value.slice(start, end), { fg: span.fg ?? C.ink, bg });
+          };
+          if (from < to && matches && matches.scan.groups.some(group =>
+            group[lowerBound(group, offset + from - matches.scan.length + 1)] < offset + to)) {
+            let start = from, bg;
+            for (let j = from; j < to; j++) {
+              const next = searchBg(offset + j) ?? (a <= j && j < b ? C.selection : baseBg);
+              if (next !== bg) { write(start, j, bg); start = j; bg = next; }
+            }
+            write(start, to, bg);
+          } else if (from < to) { write(from, a, baseBg); write(a, b, C.selection); write(b, to, baseBg); }
+          x = endX;
+        } else for (let j = 0; j < span.value.length && x < doc.left + available;) {
+          const end = clusterEnd(clusterAt(span.value, j)), cells = display(span.value.slice(j, end));
+          const width = widthOf(cells);
+          if (x >= doc.left && x + width <= doc.left + available) {
+            text(frame, gutter + x - doc.left, y, cells, { fg: span.fg ?? C.ink, bg: (matches && searchBg(offset + j)) || (low <= offset + j && offset + j < high ? C.selection : baseBg) });
+          }
+          x += width; j = end;
+        }
+        offset += span.value.length;
+        if (x >= doc.left + available) break;
+      }
+    }
+    if (map && activity.topTimer) {
+      geometry.editorMapRect = box(mapX, body.y, 1, body.rows);
+      const scale = i => Math.min(body.rows - 1, Math.floor(i * body.rows / lines.length));
+      const first = scale(doc.top), last = Math.max(first, scale(doc.top + body.rows - 1));
+      for (let i = 0; i < body.rows; i++) {
+        text(frame, mapX, body.y + i, '▎', { fg: i >= first && i <= last ? scrollThumb : scrollTrack, bg: C.canvas });
+      }
+    }
+    if (editing && !prefixMode && row >= doc.top && row < doc.top + body.rows && col >= doc.left && col <= doc.left + available) frame.cursor = { x: gutter + col - doc.left, y: body.y + row - doc.top };
+  } else if (view.content) {
+    geometry.diffGutter = diffGutter;
+    geometry.diffColumns = codeColumns;
+    geometry.hoveredDiffRow = diffHoverRow(frame.pointer.x, frame.pointer.y);
+    const code = box(diffGutter, body.y, codeColumns, body.rows);
+    const matches = currentSearch();
+    view.content.slice(view.top, view.top + body.rows).forEach((line, i) => {
+      const y = body.y + i;
+      if (!isDiffLine(line)) {
+        const fg = line.type === 'hunk' ? '#bc9df8' : line.type === 'fold' ? C.muted : C.mint;
+        label(mainX + 1, y, line.text, fg, line.type === 'section', box(mainX, body.y, body.columns - 2, body.rows));
+        return;
+      }
+      const bg = line.type === 'add' ? '#122721' : line.type === 'del' ? '#2b1d22' : C.canvas;
+      const markBg = line.type === 'add' ? '#285348' : '#583340';
+      const fg = line.type === 'add' ? C.mint : line.type === 'del' ? C.red : C.ink;
+      paint(frame, box(mainX, y, body.columns - 1, 1), { bg });
+      const number = n => String(n ?? '').slice(-5).padStart(5);
+      const gutterFg = line.jump ? fg : C.muted;
+      label(mainX, y, `${number(line.old)} ${number(line.next)} ${line.type === 'add' ? '+' : line.type === 'del' ? '−' : ' '}`, gutterFg, false, body, bg);
+      const hovered = geometry.hoveredDiffRow === y;
+      if (hovered) {
+        const digits = number(line.next).trim();
+        text(frame, mainX + 11 - digits.length, y, digits, { fg: gutterFg, bg, underline: true }, body);
+      }
+      const lineOffset = matches?.offsets?.[view.top + i];
+      let x = code.x, offset = 0, displayOffset = 0;
+      for (const span of line.syntax ?? [{ value: line.text }]) {
+        const edges = line.emphasis ? [0, ...line.emphasis.map(n => clamp(n - offset, 0, span.value.length)), span.value.length] : [0, span.value.length];
+        for (let j = 0; j + 1 < edges.length; j++) {
+          const value = display(span.value.slice(edges[j], edges[j + 1]));
+          const ascii = !/[^\x20-\x7e]/.test(value);
+          const width = ascii ? value.length : widthOf(value);
+          const skip = view.left - displayOffset;
+          displayOffset += width;
+          if (skip >= width || x >= mapX) continue;
+          let start = 0, skipped = 0;
+          if (ascii) start = skipped = Math.max(0, skip);
+          else while (skipped < skip && start < value.length) {
+            const cluster = clusterAt(value, start), end = clusterEnd(cluster);
+            skipped += widthOf(value.slice(start, end));
+            start = end;
+          }
+          x += skipped - Math.max(0, skip);
+          const baseBg = j === 1 ? markBg : bg;
+          const startOffset = lineOffset + offset + edges[j];
+          if (matches && matches.scan.groups.some(group =>
+            group[lowerBound(group, startOffset - matches.scan.length + 1)] < lineOffset + offset + edges[j + 1])) {
+            const raw = span.value.slice(edges[j], edges[j + 1]);
+            let index = ascii && raw === value ? start : 0, cells = ascii && raw === value ? skipped : 0;
+            for (; index < raw.length;) {
+              const end = clusterEnd(clusterAt(raw, index));
+              const glyph = display(raw.slice(index, end));
+              const size = widthOf(glyph);
+              if (cells >= skipped) {
+                const at = x + cells - skipped;
+                if (at + size > mapX) break;
+                text(frame, at, y, glyph, { fg: span.fg ?? fg, bg: matchBackground(matches, startOffset + index) ?? baseBg, underline: hovered }, code);
+              }
+              cells += size; index = end;
+            }
+          } else label(x, y, value.slice(start), span.fg ?? fg, false, code, baseBg, hovered);
+          x += width - skipped;
+        }
+        offset += span.value.length;
+        if (x >= mapX) break;
+      }
+    });
+    if (view.patch && view.content.length > body.rows && activity.topTimer) {
+      geometry.diffMap = box(mapX, body.y, 1, body.rows);
+      const scale = i => Math.floor(i * body.rows / view.content.length);
+      if (view.map?.source !== view.content || view.map.rows !== body.rows) {
+        const marks = new Map();
+        view.content.forEach((line, i) => { if (line.type === 'add' || line.type === 'del') marks.set(scale(i), line.type); });
+        view.map = { source: view.content, rows: body.rows, marks };
+      }
+      const { marks } = view.map;
+      const first = scale(view.top), last = scale(view.top + body.rows - 1);
+      for (let i = 0; i < body.rows; i++) {
+        const active = i >= first && i <= last, type = marks.get(i);
+        const fg = type === 'add' ? (active ? '#649e8e' : '#3f6b60') : type === 'del' ? (active ? '#a7717c' : '#6b3f47') : active ? scrollThumb : scrollTrack;
+        text(frame, mapX, body.y + i, '▎', { fg, bg: C.canvas });
+      }
+    }
+  } else if (view.type === 'media' && view.image) drawImage(frame, box(body.x + 1, body.y, body.columns - 2, body.rows), view.image);
+  else if (view.error || view.type === 'media') {
+    label(mainX + 1, body.y + Math.floor(body.rows / 2), view.error ?? 'Rendering preview…', view.error ? C.warm : C.muted, false, body);
+  }
+  if (maxLeft > 0 && !conflict && !menuVisible() && (activity.leftTimer || horizontalDrag?.surface === surface)) {
+    const track = box(doc ? gutter : diffGutter, h - 1, columns, 1);
+    const thumb = Math.max(1, Math.min(columns - 1, Math.round(columns * columns / (columns + maxLeft))));
+    const travel = columns - thumb;
+    const start = Math.round(travel * surface.left / maxLeft);
+    const drawTrack = (offset, width, fg) => {
+      // Terminal cells are roughly twice as tall as they are wide.
+      if (width > 0) text(frame, track.x + offset, track.y, '▁'.repeat(width), { fg, bg: C.canvas });
+    };
+    drawTrack(0, start, scrollTrack);
+    drawTrack(start, thumb, scrollThumb);
+    drawTrack(start + thumb, travel - start, scrollTrack);
+    geometry.horizontal = { track, thumb, travel, start, surface };
+    if (frame.cursor && insideRect(track, frame.cursor.x, frame.cursor.y)) frame.cursor = null;
+  }
+  if (conflict) {
+    frame.cursor = null;
+    const panel = box(mainX, body.y, body.columns, Math.min(4, body.rows));
+    paint(frame, panel, { bg: C.active });
+    label(mainX + 1, panel.y, conflict.snapshot.missing ? 'File deleted on disk' : 'File changed on disk', C.warm, true, panel, C.active);
+    if (panel.rows > 1) label(mainX + 1, panel.y + 1, 'Your edits have not been saved.', C.ink, false, panel, C.active);
+    if (panel.rows > 2) label(mainX + 1, panel.y + 2, 'C  Keep editing', C.ink, false, panel, C.active);
+    if (panel.rows > 3) label(mainX + 1, panel.y + 3, conflict.snapshot.missing ? 'O  Recreate file' : 'R  Discard edits & reload    O  Overwrite disk', C.ink, false, panel, C.active);
+  }
+  if (find || prompt) {
+    const title = find ? 'Find: ' : 'Go to line: ';
+    const count = find ? matchCount(find) : 0;
+    let status = !find?.query ? '' : find.done && !count ? '  No matches' : `  ${matchIndex(find) + 1}/${count}${find.done ? '' : '+'}`;
+    const maxWidth = body.columns - 2;
+    if (widthOf(title + status) + 5 > maxWidth) status = '';
+    const available = Math.max(0, maxWidth - widthOf(title + status) - 3);
+    let input = display(find?.query ?? prompt.value);
+    if (widthOf(input) > available) {
+      let suffix = '', width = 1;
+      for (const char of [...input].reverse()) {
+        width += widthOf(char);
+        if (width > available) break;
+        suffix = char + suffix;
+      }
+      input = available ? `…${suffix}` : '';
+    }
+    const value = title + input;
+    const rect = box(body.x + 1, body.y + body.rows, Math.min(maxWidth, widthOf(value + status) + 3), 1);
+    paint(frame, rect, { bg: C.header });
+    drawPill(frame, rect, C.canvas, C.header);
+    label(rect.x + 1, rect.y, value, C.ink, false, rect, C.header);
+    const cursor = Math.min(rect.x + rect.columns - 1, rect.x + 1 + widthOf(value));
+    if (status) label(cursor, rect.y, status, C.muted, false, rect, C.header);
+    frame.cursor = { x: cursor, y: rect.y };
+    if (find) geometry.searchBar = rect;
+  }
+  if (rail) {
+    drawCorners(frame, projectPane, C.gap, C.header, C.canvas);
+    drawCorners(frame, gitPane, C.gap, C.header, C.canvas);
+  }
+  drawCorners(frame, mainPane, C.gap, mainHeader, C.canvas);
+  if (rail && !conflict && !dividerDrag) {
+    const x = left, available = (geometry.nextButton?.x ?? zoomButton.x) - x - 6;
+    const lead = rootLabel.startsWith('~/') ? '~/…/' : '/…/';
+    const value = widthOf(rootLabel) <= available ? rootLabel : lead + truncate(display(basename(root)), available - widthOf(lead));
+    const tip = box(x, top, Math.max(9, widthOf(value) + 3), 1);
+    const { x: px, y: py } = frame.pointer;
+    geometry.rootHover = !rootHoverSuppressed && (overProjectTitle(px, py) || hadRootTooltip && insideRect(tip, px, py));
+    if (rootPinned || geometry.rootHover) {
+      geometry.rootTooltip = tip;
+      paint(frame, tip, { bg: C.chip });
+      drawPill(frame, tip, C.header, C.chip);
+      label(x + 1, tip.y, rootCopied ? 'Copied' : value, C.ink, false, tip, C.chip);
+    }
+  }
+  if (dividerDrag && !frame.graphics) paint(frame, dividerGuideRect(), { bg: '#78818d' });
+  if (menuVisible()) {
+    const menuY = h - 1;
+    const menuRight = right;
+    if (frame.cursor?.y === menuY) frame.cursor = null;
+    const items = ctrlHeld ? [['Ctrl+B', 'Prefix', '', togglePrefix, prefixMode], ['Ctrl+D', 'Quit', '', requestQuit]] : prefixItems();
+    const bar = box(left, menuY, menuRight - left, 1);
+    paint(frame, bar, { bg: C.bar });
+    geometry.menuBar = bar;
+    geometry.menu = [];
+    let x = bar.x + 1;
+    if (prefixMode && !ctrlHeld) {
+      chip(box(x, bar.y, 10, 1), 'PREFIX', C.ink, C.header, C.bar);
+      x += 15;
+    }
+    for (const [shortcut, description, , action, active] of items) {
+      const keyWidth = widthOf(shortcut) + 4;
+      const width = keyWidth + 1 + widthOf(description);
+      if (x + width > menuRight) continue;
+      chip(box(x, bar.y, keyWidth, 1), shortcut, active ? C.ink : C.chip, active ? C.header : C.ink, C.bar);
+      label(x + keyWidth + 1, bar.y, description, C.ink, false, bar, C.bar);
+      geometry.menu.push({ rect: box(x, bar.y, width, 1), action });
+      x += width + 2;
+    }
+    if (message) label(x, bar.y, message, C.warm, false, bar, C.bar);
+  }
+  updatePointer(frame.pointer.x, frame.pointer.y);
+}
+
+function reveal(doc) {
+  const { row, col } = layout(doc);
+  doc.top = scroll(row, doc.top, geometry?.body.rows ?? 1);
+  doc.left = scroll(col, doc.left, (geometry?.body.columns ?? 8) - (geometry?.editorMap ? 9 : 7));
+}
+let wheelScroll, wheelScrollX;
+function stopWheelScrollX() {
+  if (wheelScrollX) clearTimeout(wheelScrollX.timer);
+  wheelScrollX = undefined;
+}
+function stopWheelScroll() {
+  if (wheelScroll) clearTimeout(wheelScroll.timer);
+  wheelScroll = undefined;
+}
+function stopWheel() {
+  stopWheelScroll();
+  stopWheelScrollX();
+}
+function scrollWithWheelX(target, delta) {
+  const live = view.type === 'editor' ? view.doc : view;
+  if (wheelScrollX?.target !== target || wheelScrollX.live !== live) stopWheelScrollX();
+  if (!wheelScrollX) wheelScrollX = { target, live, at: target.left ?? 0 };
+  const state = wheelScrollX;
+  const limit = () => geometry?.maxLeft ?? 0;
+  const left = target.left ?? 0;
+  state.at = clamp(clamp(state.at + delta, left - 12, left + 12), 0, limit());
+  if (state.timer) return;
+  const step = () => {
+    if (state.live !== (view.type === 'editor' ? view.doc : view)) { stopWheelScrollX(); return; }
+    const max = limit();
+    state.at = clamp(state.at, 0, max);
+    const distance = state.at - (state.target.left ?? 0);
+    if (!distance) { stopWheelScrollX(); return; }
+    state.target.left = clamp((state.target.left ?? 0) + Math.sign(distance) * Math.max(1, Math.ceil(Math.abs(distance) / 3)), 0, max);
+    app.redraw();
+    if (state.target.left === state.at) stopWheelScrollX();
+    else state.timer = setTimeout(step, Math.abs(distance) > 2 ? 28 : 36);
+  };
+  step();
+}
+function listWheelLimit(surface) {
+  if (!geometry?.dividers) return -1;
+  return surface === treeWheel ? Math.max(0, files.length - geometry.projectRows) : Math.max(0, geometry.gitList.length - geometry.gitRows);
+}
+function scrollWithWheel(surface, delta, lastRow = listWheelLimit(surface)) {
+  if (wheelScroll?.surface !== surface) stopWheelScroll();
+  const list = surface === treeWheel || surface === gitWheel;
+  if (lastRow < 0) return;
+  if (!wheelScroll) wheelScroll = { surface, target: surface.top };
+  const state = wheelScroll;
+  state.target = clamp(clamp(state.target + delta, surface.top - 9, surface.top + 9), 0, lastRow);
+  if (state.timer) return;
+  const step = () => {
+    if (list) {
+      const limit = listWheelLimit(surface);
+      if (limit < 0) { stopWheelScroll(); return; }
+      state.target = clamp(state.target, 0, limit);
+    } else if ((view.type === 'editor' ? view.doc : view) !== surface) { stopWheelScroll(); return; }
+    const distance = state.target - surface.top;
+    if (!distance) { stopWheelScroll(); return; }
+    surface.top += Math.sign(distance) * Math.max(1, Math.ceil(Math.abs(distance) / 3));
+    app.redraw();
+    if (surface.top === state.target) stopWheelScroll();
+    else state.timer = setTimeout(step, Math.abs(distance) > 2 ? 28 : 36);
+  };
+  step();
+}
+function diffHoverRow(x, y) {
+  const body = geometry?.body;
+  if (!body || view.type !== 'diff' || conflict || y < body.y || y >= body.y + body.rows || x < body.x) return -1;
+  const mapWidth = view.patch && view.content.length > body.rows ? 1 : 0;
+  if (x >= body.x + body.columns - 1 - mapWidth) return -1;
+  return view.content[view.top + y - body.y]?.jump ? y : -1;
+}
+function dividerGuideRect() {
+  const d = geometry?.dividers;
+  if (!dividerDrag || !d) return;
+  return dividerDrag.axis === 'vertical'
+    ? box(d.left + clamp(dividerDrag.value, d.minRail, d.maxRail), d.top, 1, d.height - Number(menuVisible()))
+    : box(d.horizontal.x, clamp(dividerDrag.value, d.minGitY, d.maxGitY) - 1, d.horizontal.columns, 1);
+}
+function writeGuide(force = false) {
+  if (!graphics) return;
+  const output = (force ? guide() : '') + guide(dividerGuideRect(), dividerDrag?.axis);
+  if (output) process.stdout.write(output);
+}
+function cancelDividerDrag() {
+  if (!dividerDrag) return;
+  dividerDrag = undefined;
+  writeGuide();
+}
+function handleDividerMouse(mouse) {
+  const d = geometry?.dividers;
+  if (!d) return;
+  const { x, y, action, button } = mouse;
+  if (dividerDrag) {
+    const { axis, offset } = dividerDrag;
+    if (action !== 'drag' && action !== 'release') return false;
+    const value = axis === 'vertical'
+      ? clamp(x - d.left - offset, d.minRail, d.maxRail)
+      : clamp(y + 1, d.minGitY, d.maxGitY);
+    if (action === 'release') {
+      cancelDividerDrag();
+      const changed = value !== (axis === 'vertical' ? d.rail : d.gitY);
+      if (changed) {
+        if (axis === 'vertical') railRatio = value / d.width;
+        else projectRatio = (value - d.top) / d.height;
+      }
+      return changed || !graphics;
+    }
+    if (value === dividerDrag.value) return false;
+    dividerDrag.value = value;
+    writeGuide();
+    return !graphics;
+  }
+  if (action !== 'press' || button !== 'left' || conflict || y === geometry.menuBar?.y) return;
+  const inside = rect => x >= rect.x && x < rect.x + rect.columns && y >= rect.y && y < rect.y + rect.rows;
+  if (inside(d.vertical)) dividerDrag = { axis: 'vertical', offset: x - d.vertical.x, value: d.rail };
+  else if (inside(d.horizontal)) dividerDrag = { axis: 'horizontal', value: d.gitY };
+  else return;
+  stopWheel();
+  setTextPointer(false);
+  writeGuide();
+  return !graphics;
+}
+function insideRect(rect, x, y) {
+  return Boolean(rect && x >= rect.x && x < rect.x + rect.columns && y >= rect.y && y < rect.y + rect.rows);
+}
+function overProjectTitle(x, y) { return insideRect(geometry?.projectTitle, x, y); }
+function copyRoot(frame) {
+  frame.copy(root);
+  rootCopied = true;
+  clearTimeout(rootCopyTimer);
+  rootCopyTimer = setTimeout(() => { rootCopied = false; app.redraw(); }, 950).unref();
+}
+function click(mouse, frame) {
+  if (!geometry) return false;
+  if (prompt && mouse.action === 'press') { prompt = undefined; app.redraw(); return true; }
+  const divider = handleDividerMouse(mouse);
+  if (divider !== undefined) return divider;
+  const { projectPane, gitPane, mainPane, projectRows, gitRows, body, gutter } = geometry;
+  const { x, y, action } = mouse;
+  const inside = rect => insideRect(rect, x, y);
+  const bar = geometry.horizontal;
+  if (action === 'release' && horizontalDrag) { horizontalDrag = undefined; return true; }
+  if (action === 'press' && mouse.button === 'left' && inside(bar?.track)) {
+    stopWheel();
+    const offset = x - bar.track.x - bar.start;
+    horizontalDrag = { surface: bar.surface, offset: offset >= 0 && offset < bar.thumb ? offset : Math.floor(bar.thumb / 2) };
+  } else if (action !== 'drag' || horizontalDrag?.surface !== bar?.surface) {
+    if (action === 'press' || action === 'drag') horizontalDrag = undefined;
+  }
+  if (horizontalDrag && bar?.surface === horizontalDrag.surface && (action === 'press' || action === 'drag')) {
+    if (bar.travel) bar.surface.left = Math.round(geometry.maxLeft * clamp((x - bar.track.x - horizontalDrag.offset) / bar.travel, 0, 1));
+    return true;
+  }
+  const overTitle = overProjectTitle(x, y), overTip = inside(geometry.rootTooltip);
+  if (!overTitle && !overTip) rootHoverSuppressed = false;
+  updatePointer(x, y);
+  if (textDrag && (action === 'drag' || action === 'release')) {
+    if (action === 'release') { textDrag = undefined; return true; }
+    const { doc } = view;
+    if (view.type !== 'editor' || view !== textDrag.view) { textDrag = undefined; return true; }
+    const { lines, offsets } = layout(doc);
+    if (y < body.y) doc.top = Math.max(0, doc.top - 1);
+    else if (y >= body.y + body.rows) doc.top = Math.min(doc.top + 1, Math.max(0, lines.length - body.rows));
+    const row = clamp(doc.top + y - body.y, 0, lines.length - 1);
+    doc.cursor = offsets[row] + indexAt(lines[row], Math.max(0, x - gutter + doc.left));
+    return true;
+  }
+  if (action === 'move' || action === 'drag') {
+    const hover = (overTitle || overTip) && !conflict && !rootHoverSuppressed;
+    return hover !== Boolean(geometry.rootHover) || diffHoverRow(x, y) !== (geometry.hoveredDiffRow ?? -1);
+  }
+  if (action === 'press' && mouse.button === 'left') {
+    if (overTip && !conflict) { copyRoot(frame); return true; }
+    if (overTitle && !conflict) {
+      rootPinned = !rootPinned;
+      rootHoverSuppressed = !rootPinned;
+      return true;
+    }
+    if (rootPinned) { rootPinned = false; app.redraw(); }
+  }
+  if (geometry.menu && inside(geometry.menuBar)) {
+    const item = geometry.menu.find(({ rect }) => inside(rect));
+    if (item && action === 'press' && mouse.button === 'left') item.action(frame);
+    return true;
+  }
+  if (conflict) return true;
+  const inProject = inside(projectPane), inGit = inside(gitPane), inMain = inside(mainPane);
+  if (!inProject && !inGit && !inMain) return false;
+  if (action === 'scroll-left' || action === 'scroll-right') {
+    if (!inMain) return false;
+    const delta = action === 'scroll-left' ? -5 : 5;
+    if (view.type === 'editor') scrollWithWheelX(view.doc, delta);
+    else if (view.content) scrollWithWheelX(view, delta);
+    else return false;
+    return true;
+  }
+  if (action === 'scroll-up' || action === 'scroll-down') {
+    const step = action === 'scroll-up' ? -3 : 3;
+    if (inProject || inGit) {
+      scrollWithWheel(inProject ? treeWheel : gitWheel, step);
+      return true;
+    }
+    if (view.type === 'editor') scrollWithWheel(view.doc, step, layout(view.doc).lines.length - 1);
+    else if (view.content) scrollWithWheel(view, step, view.content.length - 1);
+    else if (view.type === 'media') { view.y = clamp(view.y + step / 15, 0, 1); void renderMedia(view, false); }
+    return true;
+  }
+  if (action !== 'press' || mouse.button !== 'left') return false;
+  stopWheel();
+  message = '';
+  if (inProject) {
+    focus = 'tree';
+    const row = y - projectPane.y - 1;
+    if (row >= 0 && row < projectRows && files[treeTop + row]) { treeIndex = treeTop + row; openFile(files[treeIndex]); }
+  } else if (inGit) {
+    if (geometry.gitFilter && inside(geometry.gitFilter)) { toggleGitFilter(); return true; }
+    focus = 'git';
+    const row = y - gitPane.y - 1;
+    const file = geometry.gitList?.[gitTop + row];
+    if (row >= 0 && row < gitRows && file) openChange(file, true);
+  } else {
+    focus = 'main';
+    if (geometry.zoomButton && inside(geometry.zoomButton)) { toggleZoom(); return true; }
+    if (geometry.nextButton && inside(geometry.nextButton)) { openNextChange(); return true; }
+    if (view.type === 'diff' && inside(body)) {
+      if (geometry.diffMap && inside(geometry.diffMap)) {
+        view.top = clamp(Math.floor((y - body.y) * view.content.length / body.rows), 0, Math.max(0, view.content.length - body.rows));
+        return true;
+      }
+      const line = view.content[view.top + y - body.y];
+      if (line?.type === 'fold') {
+        if (view.folds.has(line.id)) view.folds.delete(line.id); else view.folds.add(line.id);
+        view.content = visiblePatch(view.patch, view.folds);
+      } else if (diffHoverRow(x, y) === y) {
+        openFile({ path: view.path });
+        if (view.type === 'editor') {
+          view.editing = true;
+          alignTree(view.path);
+          const { doc } = view, { offsets } = layout(doc);
+          const row = clamp(line.jump - 1, 0, offsets.length - 1);
+          doc.cursor = doc.anchor = offsets[row];
+          doc.top = Math.max(0, row - Math.floor(body.rows / 3));
+          doc.left = 0;
+        }
+      }
+      return true;
+    }
+    if (view.type === 'editor' && y >= body.y && y < body.y + body.rows) {
+      const { doc } = view, { lines, offsets } = layout(doc);
+      if (inside(geometry.editorMapRect)) {
+        doc.top = clamp(Math.floor((y - body.y) * lines.length / body.rows), 0, Math.max(0, lines.length - body.rows));
+        app.redraw();
+        return true;
+      }
+      view.editing = true;
+      const line = clamp(doc.top + y - body.y, 0, lines.length - 1);
+      const offset = offsets[line] + indexAt(lines[line], Math.max(0, x - gutter + doc.left));
+      const now = Date.now();
+      multiClick.count = now - multiClick.at < 500 && multiClick.row === line && multiClick.path === view.path ? multiClick.count % 3 + 1 : 1;
+      multiClick.at = now;
+      multiClick.row = line;
+      multiClick.path = view.path;
+      if (multiClick.count === 2) selectWord(doc, offset);
+      else if (multiClick.count === 3) selectLine(doc, offset);
+      else doc.anchor = doc.cursor = offset;
+      textDrag = { view };
+    }
+  }
+  return true;
+}
+function save(doc, approved) {
+  try {
+    if (dirty(doc)) {
+      saveDocument(doc, approved);
+      if (!isGit) localPaths.add(view.path);
+    }
+    conflict = undefined;
+    message = `Saved ${view.path}`;
+    void refresh();
+  } catch (error) {
+    conflict = error instanceof SaveConflict ? { doc, snapshot: error.snapshot } : undefined;
+    message = approved && conflict ? 'Disk changed again' : conflict ? '' : error.message;
+  }
+}
+function toggleGitFilter() {
+  stopWheel();
+  filterReads = filterReads ? undefined : new Set();
+}
+function toggleZoom() {
+  cancelDividerDrag();
+  zoomed = !zoomed;
+  if (zoomed) focus = 'main';
+}
+function togglePrefix() {
+  cancelDividerDrag();
+  prefixMode = !prefixMode;
+  quitArmed = false;
+}
+function requestQuit() {
+  if (!quitArmed && [...docs.values()].some(dirty)) { quitArmed = true; message = 'Unsaved edits · press Ctrl+D again to quit'; }
+  else app.exit();
+}
+function applyEditorKey(key, frame) {
+  if (!edit(view.doc, key, frame.copy)) return false;
+  message = '';
+  reveal(view.doc);
+  return true;
+}
+function mediaKey({ name, text }) {
+  const state = view;
+  if (['+', '=', '-'].includes(text)) { state.zoom = clamp(state.zoom * (text === '-' ? 0.8 : 1.25), 1, 4); void renderMedia(state, state.pdf); return true; }
+  if (state.pdf && ['[', ']'].includes(text)) { state.page = Math.max(1, state.page + (text === ']' ? 1 : -1)); void renderMedia(state); return true; }
+  if (!['up', 'down', 'left', 'right'].includes(name)) return false;
+  if (name === 'up' || name === 'down') state.y = clamp(state.y + (name === 'up' ? -0.15 : 0.15), 0, 1);
+  else state.x = clamp(state.x + (name === 'left' ? -0.15 : 0.15), 0, 1);
+  void renderMedia(state, false);
+  return true;
+}
+function isDiffLine(line) { return line.type === 'add' || line.type === 'del' || line.type === 'context'; }
+function currentSearch() {
+  if (!search || view !== search.view) return;
+  if (search.doc ? view.doc === search.doc && view.doc.value === search.source : view.content === search.content) return search;
+}
+function matchBackground(state, index) {
+  if (state.active <= index && index < state.active + state.scan.length) return '#9b5b28';
+  for (const group of state.scan.groups) {
+    const start = group[lowerBound(group, index + 1) - 1];
+    if (index < start + state.scan.length) return '#554627';
+  }
+}
+function finding() { return currentSearch()?.open ? search : undefined; }
+function matchCount(state) { return state.scan.groups[0].length + state.scan.groups[1].length; }
+function matchIndex(state) {
+  const [after, before] = state.scan.groups;
+  if (state.active === undefined) return -1;
+  return state.active >= state.origin ? lowerBound(after, state.active) : after.length + lowerBound(before, state.active);
+}
+function showMatch(state, index) {
+  state.active = index;
+  const { doc } = state;
+  if (!doc) {
+    const row = lowerBound(state.offsets, index + 1) - 1;
+    const rows = (geometry?.body.rows ?? 1) - Number(menuVisible());
+    state.view.top = scroll(row, state.view.top, rows);
+    const start = index - state.offsets[row];
+    const { text } = state.content[row];
+    const col = widthOf(display(text.slice(0, start)));
+    const width = widthOf(display(text.slice(start, start + state.scan.length)));
+    const columns = geometry?.diffColumns ?? 1;
+    state.view.left = scroll(col, state.view.left, columns);
+    if (width <= columns) state.view.left = scroll(col + width - 1, state.view.left, columns);
+    focus = 'main';
+    return;
+  }
+  doc.cursor = doc.anchor = index;
+  focus = 'main';
+  state.view.editing = true;
+  reveal(doc);
+  const columns = geometry?.editorColumns ?? 1;
+  const { row, col } = layout(doc);
+  if (menuVisible()) doc.top = scroll(row, doc.top, (geometry?.body.rows ?? 1) - 1);
+  const width = widthOf(display(state.source.slice(index, index + state.scan.length)));
+  if (width <= columns) doc.left = scroll(col + width - 1, doc.left, columns);
+}
+function runSearch(state, query, direction = 0) {
+  clearTimeout(state.timer);
+  state.query = query;
+  state.origin = direction > 0 && state.doc ? Math.min(state.source.length, state.cursor + 1) : state.cursor;
+  state.scan = literalSearch(state.source, query, state.origin);
+  state.done = !query;
+  state.active = undefined;
+  if (!query) return;
+  const batch = () => {
+    if (currentSearch() !== state) return;
+    state.done = state.scan.batch();
+    const [after, before] = state.scan.groups;
+    if (direction < 0 && state.done) {
+      const index = before.at(-1) ?? after.at(-1);
+      if (index !== undefined) showMatch(state, index);
+    } else if (direction >= 0 && state.active === undefined) {
+      const index = after[0] ?? before[0];
+      if (index !== undefined) showMatch(state, index);
+    }
+    if (!state.done) state.timer = setTimeout(batch, 0);
+    app.redraw();
+  };
+  batch();
+}
+function startSearch(query = '', open = true, direction = 0) {
+  stopWheel();
+  clearTimeout(search?.timer);
+  message = '';
+  const { doc } = view;
+  const surface = doc ?? view;
+  const saved = { top: surface.top, left: surface.left };
+  let source, offsets, content;
+  if (doc) {
+    Object.assign(saved, { cursor: doc.cursor, anchor: doc.anchor });
+    source = doc.value;
+  } else {
+    content = view.content;
+    if (view.searchIndex?.content !== content) {
+      const offsets = [];
+      let next = 0;
+      const source = content.map(line => {
+        offsets.push(next);
+        const text = isDiffLine(line) ? line.text : '';
+        next += text.length + 1;
+        return text;
+      }).join('\n');
+      view.searchIndex = { content, offsets, source };
+    }
+    ({ offsets, source } = view.searchIndex);
+  }
+  search = { view, doc, surface, content, offsets, source, open, saved, cursor: saved.cursor ?? offsets?.[saved.top] ?? 0, editing: view.editing, focus };
+  if (prefixMode && open) togglePrefix();
+  runSearch(search, query, direction);
+}
+function closeSearch(confirm) {
+  if (confirm && search.query) {
+    lastQuery = search.query;
+    search.open = false;
+    if (search.done && !matchCount(search)) message = 'No matches';
+    if (!prefixMode) togglePrefix();
+  } else {
+    clearTimeout(search.timer);
+    Object.assign(search.surface, search.saved);
+    search.view.editing = search.editing;
+    focus = search.focus;
+    search = undefined;
+  }
+}
+function stepSearch(direction) {
+  const state = currentSearch();
+  stopWheel();
+  if (!state || state.query !== lastQuery) { startSearch(lastQuery, false, direction); return; }
+  const [after, before] = state.scan.groups;
+  const groups = [before, after];
+  let next;
+  const cursor = state.doc?.cursor ?? state.active ?? state.cursor - 1;
+  if (direction > 0) {
+    for (const group of groups) {
+      next = group[lowerBound(group, cursor + 1)];
+      if (next !== undefined) break;
+    }
+    if (next === undefined && state.done) next = before[0] ?? after[0];
+  } else {
+    for (const group of groups.reverse()) {
+      next = group[lowerBound(group, cursor) - 1];
+      if (next !== undefined) break;
+    }
+    if (next === undefined && state.done) next = after.at(-1) ?? before.at(-1);
+  }
+  if (next !== undefined) showMatch(state, next);
+}
+function searchKey(key) {
+  const { name, ctrl, alt, text: input } = key;
+  if (name === 'escape' || ctrl && key.base === 'b') closeSearch(false);
+  else if (name === 'enter' || name === 'newline') {
+    if (search.done || search.active !== undefined) closeSearch(true);
+  } else {
+    let query = search.query;
+    if (ctrl && key.base === 'u') query = '';
+    else if (name === 'backspace') query = [...query].slice(0, -1).join('');
+    else if (!ctrl && !alt && (name === 'char' || name === 'paste')) query += (input ?? '').split(/[\r\n]/, 1)[0].replace(/[\x00-\x1f\x7f]/g, '');
+    if (query !== search.query) {
+      Object.assign(search.surface, search.saved);
+      search.view.editing = search.editing;
+      focus = search.focus;
+      runSearch(search, Array.from(query).slice(0, 1024).join(''));
+    }
+  }
+  return true;
+}
+function prefixItems() {
+  if (conflict) return [];
+  const items = [];
+  if (isGit) items.push(['F', 'Filter', 'f', toggleGitFilter, Boolean(filterReads)]);
+  items.push(['M', 'Zoom', 'm', toggleZoom, zoomed]);
+  if (view.type === 'editor' || view.type === 'diff' && view.patch) {
+    items.push(['/', 'Find', '/', () => startSearch(lastQuery)]);
+    if (lastQuery) {
+      items.push(['N', 'Next match', 'n', () => stepSearch(1)]);
+      items.push(['Shift+N', 'Previous match', 'N', () => stepSearch(-1)]);
+    }
+  }
+  if (nextUnread()) items.push(['U', 'Next unread', 'u', openNextChange]);
+  if (view.type === 'editor') {
+    items.push(['S', 'Save', 's', () => save(view.doc)]);
+    if (view.doc.undo.length) items.push(['Z', 'Undo', 'z', frame => applyEditorKey({ name: 'char', base: 'z', ctrl: true }, frame)]);
+    if (view.doc.redo.length) items.push(['R', 'Redo', 'r', () => { redo(view.doc); reveal(view.doc); }]);
+    items.push(['G', 'Go to line', 'g', () => { prompt = { value: '' }; if (prefixMode) togglePrefix(); }]);
+  } else if (view.type === 'media') {
+    const media = [['+', 'Zoom in', '+'], ['−', 'Zoom out', '-'], ...(view.pdf ? [['[', 'Previous page', '['], [']', 'Next page', ']']] : []), ['←', 'Pan left', 'left'], ['→', 'Pan right', 'right'], ['↑', 'Pan up', 'up'], ['↓', 'Pan down', 'down']];
+    for (const [hint, description, key] of media) items.push([hint, description, key, () => mediaKey({ name: key, text: key })]);
+  }
+  return items;
+}
+function jumpToPrompt() {
+  const line = Number(prompt?.value);
+  if (!line || view.type !== 'editor') return;
+  view.editing = true;
+  const row = gotoLine(view.doc, line);
+  view.doc.top = Math.max(0, row - Math.floor((geometry?.body.rows ?? 6) / 3));
+}
+
+function keys(key, frame) {
+  if (key.mouse) {
+    const { x, y, action } = key.mouse, bar = geometry?.menuBar;
+    const insideBar = bar && y === bar.y && x >= bar.x && x < bar.x + bar.columns;
+    if (finding() && action === 'press') {
+      if (insideRect(geometry?.searchBar, x, y)) return true;
+      if (!insideRect(geometry?.horizontal?.track, x, y)) closeSearch(false);
+    }
+    const dismiss = prefixMode && action === 'press' && !insideBar && !insideRect(geometry?.horizontal?.track, x, y);
+    if (dismiss) togglePrefix();
+    return click(key.mouse, frame) || dismiss;
+  }
+  const { name, base, ctrl, shift } = key;
+  if (finding()) return searchKey(key);
+  if (ctrl && !shift && !key.alt && base === 'b') { if (key.event !== 'repeat') togglePrefix(); return true; }
+  if (prefixMode && name === 'escape' && !ctrl && !key.alt) { togglePrefix(); return true; }
+  if (ctrl && base === 'd') { if (key.event !== 'repeat') requestQuit(); return true; }
+  if (conflict) {
+    if (!ctrl && !key.alt && name === 'char' && key.alone && base === 'c') { conflict = undefined; message = ''; }
+    else if (!ctrl && !key.alt && name === 'char' && key.alone && base === 'o') save(conflict.doc, conflict.snapshot);
+    else if (!ctrl && !key.alt && name === 'char' && key.alone && base === 'r' && !conflict.snapshot.missing) {
+      try {
+        const doc = readDocument(conflict.doc.path);
+        docs.set(view.path, doc);
+        view.doc = doc;
+        conflict = undefined;
+        message = `Reloaded ${view.path}`;
+      } catch (error) { message = error.message; }
+    }
+    return true;
+  }
+  if (prompt) {
+    if (name === 'escape' || ctrl || name === 'enter' || name === 'newline') prompt = undefined;
+    else if (name === 'backspace' || name === 'delete') { prompt.value = prompt.value.slice(0, -1); jumpToPrompt(); }
+    else if (!key.alt && name === 'char' && /^[0-9]$/.test(key.text ?? '')) { prompt.value += key.text; jumpToPrompt(); }
+    return true;
+  }
+  if (ctrl && base === 'z' && shift && view.type === 'editor' && redo(view.doc)) { reveal(view.doc); return true; }
+  // If left unhandled, tui treats Ctrl+Z as a request to suspend the terminal app.
+  if (ctrl && base === 'z' && (view.type !== 'editor' || !view.doc.undo.length)) return true;
+  stopWheel();
+  if (ctrl && base === 'c' && (focus !== 'main' || view.type !== 'editor' || view.doc.anchor === view.doc.cursor)) {
+    requestQuit();
+    return true;
+  }
+  quitArmed = false;
+  if (ctrl && base === 'n') { openNextChange(); return true; }
+  if (ctrl && base === 's' && view.type === 'editor') { save(view.doc); return true; }
+  if (ctrl && !shift && !key.alt && base === 'x' && view.type === 'editor') return applyEditorKey(key, frame);
+  if (prefixMode && !ctrl && !key.alt) {
+    const trigger = shift && base === 'n' ? 'N' : key.text ?? base;
+    const command = prefixItems().find(([, , commandKey]) => commandKey === trigger || (trigger !== 'N' && commandKey === base));
+    if (key.event !== 'repeat') command?.[3](frame);
+    return true;
+  }
+  if (view.type === 'editor' && (ctrl && base === 'z' || focus === 'main' && view.editing) && applyEditorKey(key, frame)) return true;
+  if (view.type === 'editor' && focus === 'main' && !view.editing && (name === 'left' || name === 'right')) {
+    const { doc } = view;
+    doc.left = clamp((doc.left ?? 0) + (name === 'left' ? -4 : 4), 0, geometry?.maxLeft ?? 0);
+    return true;
+  }
+  if (!ctrl && !key.alt && (name === 'up' || name === 'down')) return browseFiles(name === 'up' ? -1 : 1);
+  if (focus === 'tree' && name === 'right') { openFile(files[treeIndex]); return true; }
+  if (focus === 'main' && view.content) {
+    if (name === 'pageup' || name === 'pagedown') {
+      view.top = clamp(view.top + (name === 'pageup' ? -1 : 1) * (geometry?.body.rows ?? 1), 0, view.content.length - 1); return true;
+    }
+    if (name === 'left' || name === 'right') { view.left = clamp((view.left ?? 0) + (name === 'left' ? -4 : 4), 0, geometry?.maxLeft ?? 0); return true; }
+  }
+  return focus === 'main' && view.type === 'media' && mediaKey(key);
+}
+
+function setCtrlHeld(held) {
+  if (ctrlHeld === held) return;
+  ctrlHeld = held;
+  if (dividerDrag) writeGuide();
+  app?.redraw();
+}
+function quietOutput(stream) {
+  const start = Buffer.from('\x1b[?2026h\x1b[?25l');
+  const end = Buffer.from('\x1b[?2026l');
+  const clear = Buffer.from('\x1b[0m\x1b[2J');
+  const showCursor = Buffer.from('\x1b[?25h\x1b[?2026l');
+  let cursorVisible;
+  return {
+    get columns() { return stream.columns; },
+    get rows() { return stream.rows; },
+    get isTTY() { return stream.isTTY; },
+    on: stream.on.bind(stream),
+    off: stream.off.bind(stream),
+    write(bytes) {
+      if (typeof bytes !== 'string') {
+        const data = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        if (data.subarray(0, start.length).equals(start)) {
+          const visible = data.subarray(-showCursor.length).equals(showCursor);
+          const tail = visible ? showCursor : end;
+          // An unchanged frame contains only sync markers and cursor visibility.
+          if (cursorVisible === visible && data.length === start.length + tail.length && data.subarray(-tail.length).equals(tail)) return;
+          cursorVisible = visible;
+          if (dividerDrag && graphics && data.subarray(start.length, start.length + clear.length).equals(clear)) {
+            stream.write(bytes);
+            writeGuide(true);
+            return;
+          }
+        }
+      } else if (bytes.includes('\x1b[?1049')) cursorVisible = undefined;
+      stream.write(bytes);
+    },
+  };
+}
+// tui drops the Super modifier. Ctrl and Option use the regular editor input path.
+function superArrow(name, shift) {
+  if (view.type !== 'editor' || conflict) return;
+  const { doc } = view;
+  const { lines, offsets, row } = layout(doc);
+  const next = name === 'up' ? 0 : name === 'down' ? doc.value.length
+    : name === 'left' ? offsets[row] : offsets[row] + lines[row].length;
+  view.editing = true;
+  doc.cursor = next;
+  if (!shift) doc.anchor = next;
+  reveal(doc);
+  app?.redraw();
+}
+if (process.stdin.isTTY) {
+  let tail = '';
+  process.stdin.on('data', chunk => {
+    tail = (tail + Buffer.from(chunk).toString('latin1')).slice(-32);
+    const coded = tail.match(/\x1b\[(5741[7-9]|57420)(?:;(\d+))?(?::(\d+))?u$/);
+    const legacy = tail.match(/\x1b\[(?:1;)?(\d+)([ABCD])$/);
+    if (!coded && !legacy) return;
+    const bits = Number((coded ? coded[2] : legacy[1]) ?? 1) - 1;
+    if (Number(coded?.[3] ?? 1) === 3) return;
+    const name = coded
+      ? { 57417: 'left', 57418: 'right', 57419: 'up', 57420: 'down' }[coded[1]]
+      : { A: 'up', B: 'down', C: 'right', D: 'left' }[legacy[2]];
+    tail = '';
+    if (bits & 8 && !finding()) superArrow(name, Boolean(bits & 1));
+  });
+}
+const graphics = await probeGraphics();
+scanTree();
+app = runApp({ view: draw, keys, mouse: true, heldKeys: true, output: quietOutput(process.stdout) });
+if (process.stdin.isTTY) {
+  // runApp tracks modifier events internally but does not redraw on them.
+  const reader = createKeyReader(), decoder = new TextDecoder();
+  process.stdin.on('data', chunk => {
+    for (const key of reader.read(decoder.decode(chunk, { stream: true }))) {
+      if (key.name === 'ctrl') setCtrlHeld(key.event !== 'release');
+      else if (key.name === 'blur') {
+        if (rootPinned || geometry?.rootHover) { rootPinned = rootHoverSuppressed = false; app.redraw(); }
+        if (dividerDrag) { cancelDividerDrag(); app.redraw(); }
+        app.frame.pointer.x = app.frame.pointer.y = -1;
+        setTextPointer(false);
+        setCtrlHeld(false);
+      }
+    }
+  });
+  process.on('SIGCONT', () => setCtrlHeld(false));
+}
+if (process.stdout.isTTY) {
+  const beam = () => process.stdout.write('\x1b[5 q\x1b]12;#e1e6eb\x1b\\');
+  beam();
+  process.on('SIGCONT', beam);
+  process.once('exit', () => {
+    cancelDividerDrag();
+    setTextPointer(false);
+    process.stdout.write('\x1b[0 q\x1b]112\x1b\\');
+  });
+}
+const dotGit = join(root, '.git');
+const metadata = statSync(dotGit, { throwIfNoEntry: false });
+if (metadata?.isDirectory()) {
+  isGit = true;
+  watchGit(dotGit);
+  void refresh();
+} else if (metadata?.isFile()) {
+  const location = readFileSync(dotGit, 'utf8').match(/^gitdir: (.+)/m)?.[1]?.trim();
+  if (location) { isGit = true; watchGit(resolve(root, location)); }
+  void refresh();
+} else {
+  void refresh();
+}

@@ -1,0 +1,265 @@
+import { clusterAt, clusterEnd, widthOf } from 'tui';
+const nextCluster = (value, index) => clusterEnd(clusterAt(value, index));
+import { createHash } from 'node:crypto';
+import { closeSync, lstatSync, openSync, readFileSync, renameSync, writeFileSync, unlinkSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { dirname, join } from 'node:path';
+
+export const clean = s => s.replace(/[\x00-\x1f\x7f-\x9f]/g, '�');
+export const display = s => clean(s.replaceAll('\t', '    '));
+const digest = data => createHash('sha256').update(data).digest('hex');
+
+export function readDocument(path) {
+  const stat = lstatSync(path);
+  if (!stat.isFile() || stat.size > 512 * 1024) throw Error('Not a regular text file under 512 KiB.');
+  const bytes = readFileSync(path);
+  const eol = bytes.includes(Buffer.from('\r\n')) ? '\r\n' : '\n';
+  const bom = bytes.subarray(0, 3).equals(Buffer.from([239, 187, 191]));
+  const value = new TextDecoder('utf-8', { fatal: true }).decode(bytes).replaceAll('\r\n', '\n');
+  if (value.includes('\0')) throw Error('Binary file.');
+  return { path, eol, bom, mode: stat.mode & 0o777, hash: digest(bytes), original: value, value, cursor: 0, anchor: 0, undo: [], redo: [], top: 0, left: 0, conflict: false };
+}
+
+export function syncDocument(doc) {
+  let disk;
+  try { disk = readDocument(doc.path); }
+  catch { doc.conflict = true; return doc; }
+  if (disk.hash === doc.hash) { doc.conflict = false; return doc; }
+  if (doc.value !== doc.original) { doc.conflict = true; return doc; }
+  disk.cursor = disk.anchor = Math.min(doc.cursor, disk.value.length);
+  disk.top = doc.top;
+  disk.left = doc.left;
+  return disk;
+}
+
+export class SaveConflict extends Error {
+  constructor(snapshot) {
+    super(snapshot.missing ? 'Deleted on disk — not saved.' : 'Changed on disk — not saved.');
+    this.snapshot = snapshot;
+  }
+}
+
+function diskSnapshot(path) {
+  const stat = lstatSync(path, { throwIfNoEntry: false });
+  if (!stat) return { token: 'missing', missing: true };
+  if (!stat.isFile() || stat.size > 512 * 1024) throw Error('Destination is no longer a regular file under 512 KiB.');
+  const hash = digest(readFileSync(path));
+  return { hash, mode: stat.mode & 0o777, token: `${stat.dev}:${stat.ino}:${stat.ctimeMs}:${hash}` };
+}
+
+export function saveDocument(doc, approved) {
+  const check = () => {
+    const disk = diskSnapshot(doc.path);
+    if (approved ? disk.token !== approved.token : disk.hash !== doc.hash) {
+      doc.conflict = true;
+      throw new SaveConflict(disk);
+    }
+    return disk;
+  };
+  const disk = check();
+  const bytes = Buffer.from((doc.bom ? '\uFEFF' : '') + doc.value.replaceAll('\n', doc.eol));
+  if (bytes.length > 512 * 1024) throw Error('Save exceeds the 512 KiB editor limit.');
+  const temp = join(dirname(doc.path), `.ull-${randomUUID()}.tmp`);
+  const fd = openSync(temp, 'wx', disk.mode ?? doc.mode);
+  try {
+    try { writeFileSync(fd, bytes); } finally { closeSync(fd); }
+    check();
+    renameSync(temp, doc.path);
+  } finally { try { unlinkSync(temp); } catch {} }
+  doc.hash = digest(bytes);
+  doc.original = doc.value;
+  doc.conflict = false;
+}
+
+export function layout(doc) {
+  const { value, cursor } = doc;
+  if (doc.layoutValue !== value) {
+    const lines = value.split('\n'), offsets = [0];
+    let widest = 0;
+    for (let i = 1; i < lines.length; i++) offsets.push(offsets[i - 1] + lines[i - 1].length + 1);
+    for (const line of lines) widest = Math.max(widest, /[^\x20-\x7e]/.test(line) ? widthOf(display(line)) : line.length);
+    doc.layoutValue = value;
+    doc.layoutData = { lines, offsets, widest };
+  }
+  const { lines, offsets, widest } = doc.layoutData;
+  let low = 0, high = lines.length - 1;
+  while (low < high) {
+    const mid = (low + high + 1) >>> 1;
+    if (offsets[mid] <= cursor) low = mid;
+    else high = mid - 1;
+  }
+  return { lines, offsets, widest, row: low, col: widthOf(display(lines[low].slice(0, cursor - offsets[low]))) };
+}
+
+export function indexAt(line, col) {
+  let i = 0, width = 0;
+  while (i < line.length && width < col) {
+    const next = nextCluster(line, i);
+    const cells = widthOf(display(line.slice(i, next)));
+    if (col < width + cells / 2) break;
+    width += cells;
+    i = next;
+  }
+  return i;
+}
+
+function previous(value, cursor) {
+  if (!cursor || value[cursor - 1] === '\n') return Math.max(0, cursor - 1);
+  let i = value.lastIndexOf('\n', cursor - 1) + 1;
+  while (nextCluster(value, i) < cursor) i = nextCluster(value, i);
+  return i;
+}
+
+const lineStartAt = (value, index) => value.lastIndexOf('\n', index - 1) + 1;
+
+function push(doc, start, text, removed, cursor, anchor) {
+  doc.undo.push({ start, text, removed, cursor, anchor });
+  doc.redo.length = 0;
+  doc.value = doc.value.slice(0, start) + text + doc.value.slice(start + removed.length);
+  doc.anchor = doc.cursor = start + text.length;
+}
+
+export function redo(doc) {
+  const change = doc.redo.pop();
+  if (!change) return false;
+  doc.value = doc.value.slice(0, change.start) + change.text + doc.value.slice(change.start + change.removed.length);
+  doc.undo.push(change);
+  doc.cursor = change.cursor + change.text.length;
+  doc.anchor = change.anchor + change.text.length;
+  return true;
+}
+
+export function selectWord(doc, offset) {
+  const { value } = doc;
+  const word = ch => ch !== undefined && /[\w$]/.test(ch);
+  let start = offset, end = offset;
+  if (word(value[offset])) {
+    while (start > 0 && word(value[start - 1])) start--;
+    while (end < value.length && word(value[end])) end++;
+  } else if (value[offset] !== undefined && value[offset] !== '\n') end = nextCluster(value, offset);
+  doc.anchor = start;
+  doc.cursor = end;
+}
+
+export function selectLine(doc, offset) {
+  const { value } = doc;
+  const found = value.indexOf('\n', offset);
+  doc.anchor = lineStartAt(value, offset);
+  doc.cursor = found === -1 ? value.length : found + 1;
+}
+
+export function gotoLine(doc, line) {
+  const { lines, offsets } = layout(doc);
+  const row = Math.max(0, Math.min(lines.length - 1, line - 1));
+  doc.cursor = doc.anchor = offsets[row];
+  doc.top = Math.max(0, row - 1);
+  doc.left = 0;
+  return row;
+}
+
+const isWord = ch => ch !== undefined && /[\w$]/.test(ch);
+
+export function nextWord(value, index) {
+  let i = index;
+  if (isWord(value[i])) { while (i < value.length && isWord(value[i])) i++; return i; }
+  while (i < value.length && !isWord(value[i])) i++;
+  return i;
+}
+
+export function previousWord(value, index) {
+  let i = index;
+  while (i > 0 && !isWord(value[i - 1])) i--;
+  while (i > 0 && isWord(value[i - 1])) i--;
+  return i;
+}
+
+export function deleteLine(doc) {
+  const { value, cursor } = doc;
+  let start = lineStartAt(value, cursor);
+  let end = value.indexOf('\n', cursor);
+  if (end === -1) { end = value.length; if (start > 0) start--; } else end++;
+  if (start === end) return;
+  push(doc, start, '', value.slice(start, end), cursor, doc.anchor);
+  doc.cursor = doc.anchor = Math.min(start, doc.value.length);
+}
+
+export function reindent(doc, delta) {
+  const { value, cursor, anchor } = doc;
+  const lo = Math.min(cursor, anchor), hi = Math.max(cursor, anchor);
+  const start = lineStartAt(value, lo);
+  const found = value.indexOf('\n', hi);
+  const stop = hi > start && value[hi - 1] === '\n' ? hi - 1 : found === -1 ? value.length : found;
+  const block = value.slice(start, stop);
+  const text = block.split('\n').map(line => {
+    if (delta > 0) return '  ' + line;
+    const strip = line.match(/^ {0,2}|^\t/)?.[0] ?? '';
+    return line.slice(strip.length);
+  }).join('\n');
+  if (text === block) return true;
+  push(doc, start, text, block, cursor, anchor);
+  doc.anchor = start;
+  doc.cursor = start + text.length;
+  return true;
+}
+
+export function edit(doc, key, copy) {
+  const { base, name, ctrl, alt, shift, text } = key;
+  const { value, cursor, anchor } = doc;
+  let lo = Math.min(cursor, anchor), hi = Math.max(cursor, anchor), insertion;
+  if (ctrl && base === 'a') { doc.anchor = 0; doc.cursor = value.length; return true; }
+  if (ctrl && !alt && !shift && base === 'x') { deleteLine(doc); return true; }
+  if (ctrl && base === 'c' && lo !== hi) { copy(value.slice(lo, hi)); return true; }
+  if (ctrl && base === 'z') {
+    const change = doc.undo.pop();
+    if (change) {
+      doc.value = value.slice(0, change.start) + change.removed + value.slice(change.start + change.text.length);
+      doc.redo.push(change);
+      doc.cursor = change.cursor;
+      doc.anchor = change.anchor;
+    }
+    return true;
+  } else if (['left', 'right', 'up', 'down', 'home', 'end'].includes(name)) {
+    const { lines, offsets, row, col } = layout(doc);
+    let next = cursor;
+    if (name === 'left') next = !shift && lo !== hi ? lo : previous(value, cursor);
+    if (name === 'right') next = !shift && lo !== hi ? hi : cursor >= value.length ? cursor : value[cursor] === '\n' ? cursor + 1 : nextCluster(value, cursor);
+    if (name === 'home') next = ctrl ? 0 : offsets[row];
+    if (name === 'end') next = ctrl ? value.length : offsets[row] + lines[row].length;
+    if (name === 'up' || name === 'down') {
+      const target = Math.max(0, Math.min(lines.length - 1, row + (name === 'up' ? -1 : 1)));
+      next = target === row && name === 'down'
+        ? offsets[row] + lines[row].length
+        : offsets[target] + indexAt(lines[target], col);
+    }
+    if ((ctrl || alt) && (name === 'left' || name === 'right')) {
+      next = name === 'left' ? previousWord(value, cursor) : nextWord(value, cursor);
+    }
+    doc.cursor = next;
+    if (!shift) doc.anchor = next;
+    return true;
+  } else if (alt && !ctrl && name === 'char' && (base === 'b' || base === 'f')) {
+    // Terminals that send Option+Arrow as the readline escape: ESC b and ESC f.
+    const next = base === 'b' ? previousWord(value, cursor) : nextWord(value, cursor);
+    doc.cursor = next;
+    if (!shift) doc.anchor = next;
+    return true;
+  } else if (name === 'paste') insertion = text.replace(/\r\n?/g, '\n').replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '');
+  else if (!ctrl && !alt && name === 'char') insertion = text;
+  else if (name === 'enter' || name === 'newline') insertion = '\n' + (value.slice(value.lastIndexOf('\n', lo - 1) + 1, lo).match(/^[ \t]*/)?.[0] ?? '');
+  else if (name === 'tab' && !ctrl && !alt) {
+    if (shift || value.slice(lo, hi).includes('\n')) return reindent(doc, shift ? -2 : 2);
+    insertion = '  ';
+  }
+  else if (name === 'backspace' || name === 'delete') {
+    if (lo === hi && (ctrl || alt)) {
+      if (name === 'backspace') lo = previousWord(value, lo);
+      else hi = nextWord(value, hi);
+    } else if (lo === hi && name === 'backspace') lo = previous(value, lo);
+    else if (lo === hi && name === 'delete' && hi < value.length) hi = value[hi] === '\n' ? hi + 1 : nextCluster(value, hi);
+    insertion = '';
+  }
+  if (insertion === undefined) return false;
+  if (lo === hi && !insertion) return true;
+  push(doc, lo, insertion, value.slice(lo, hi), cursor, anchor);
+  return true;
+}
