@@ -1,14 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, readdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, rmSync, readdirSync, writeFileSync, readFileSync, existsSync, realpathSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createKeyReader, createTestApp, text } from 'tui';
 import { drawCorners, drawFilterIcon } from './corners.mjs';
 import { edit, indexAt, readDocument, syncDocument, saveDocument, SaveConflict, redo, reindent, selectWord, selectLine, gotoLine, nextWord, previousWord } from './editor.mjs';
 import { projectPathLabel, scanProject, git, diff, parseStatus, gitStatusLabel } from './project.mjs';
-import { loadMedia, viewport } from './preview.mjs';
-import { PNG } from 'pngjs';
 import { groupChanges, sortChanges, parsePatch, visiblePatch, createInbox, createLocalChanges } from './review.mjs';
 import { lastEdited } from './time.mjs';
 import { resizeGuide } from './resize-guide.mjs';
@@ -281,7 +280,7 @@ test('project root labels abbreviate only paths inside the home directory', () =
   assert.equal(projectPathLabel('/srv/demo', '/home/user'), '/srv/demo');
 });
 
-test('non-Git projects report nested creates, modifications and deletions after the baseline', t => {
+test('non-Git projects list nested changes and remove deleted files', t => {
   const root = fixture(t), local = createLocalChanges();
   mkdirSync(join(root, 'closed/nested'), { recursive: true });
   const path = 'closed/nested/a.txt';
@@ -290,16 +289,51 @@ test('non-Git projects report nested creates, modifications and deletions after 
   assert.deepEqual(local.list(), []);
   writeFileSync(join(root, path), 'modified content');
   local.update(scanProject(root, path), path);
-  assert.deepEqual(local.list().map(({ path, code }) => [path, code]), [[path, 'M']]);
-  assert.equal(local.acknowledge(local.list()[0]), true);
+  assert.deepEqual(local.list().map(({ time, ...entry }) => entry), [{ path, unread: true }]);
+  const read = local.list()[0];
+  assert.equal(local.acknowledge(read), true);
+  assert.equal(local.list()[0], read);
+  assert.equal(read.unread, false);
+  writeFileSync(join(root, path), 'changed again');
+  local.update(scanProject(root, path), path);
+  assert.equal(local.list()[0].unread, true);
+  assert.equal(local.acknowledge(read), false);
   const added = 'closed/nested/b.txt';
   writeFileSync(join(root, added), 'new');
   local.update(scanProject(root), '');
-  assert.equal(local.list()[0].code, 'A');
-  assert.equal(local.acknowledge(local.list()[0]), true);
+  assert.deepEqual(local.list().map(({ path }) => path).sort(), [path, added]);
+  const created = local.list().find(entry => entry.path === added);
+  assert.ok(created.unread);
+  assert.equal(local.acknowledge(created), true);
   rmSync(join(root, 'closed'), { recursive: true });
   local.update(scanProject(root, 'closed'), 'closed');
-  assert.deepEqual(local.list().map(({ path, code }) => [path, code]), [[path, 'D'], [added, 'D']]);
+  assert.deepEqual(local.list(), []);
+});
+
+test('non-Git change scans report Vim swaps but ignore Ull save temporaries', t => {
+  const root = fixture(t), local = createLocalChanges();
+  local.update(scanProject(root));
+  const swap = '.notes.md.swp', temp = '.ull-save.tmp';
+  writeFileSync(join(root, swap), 'swap');
+  writeFileSync(join(root, temp), 'temporary');
+  assert.equal(local.update(scanProject(root, swap), swap), true);
+  assert.equal(local.update(scanProject(root, temp), temp), false);
+  assert.equal(local.update(scanProject(root)), false);
+  assert.deepEqual(local.list().map(entry => entry.path), [swap]);
+  rmSync(join(root, swap));
+  assert.equal(local.update(scanProject(root, swap), swap), true);
+  assert.deepEqual(local.list(), []);
+});
+
+test('non-Git next unread follows the visible order and wraps', () => {
+  const local = createLocalChanges();
+  const scan = files => ({ directories: new Set(['']), files: new Map(files) });
+  local.update(scan([]));
+  local.update(scan(['old', 'middle', 'new'].map((path, time) => [path, { stamp: 'changed', time }])));
+  assert.equal(local.next('middle').path, 'old');
+  assert.equal(local.next('old').path, 'new');
+  local.acknowledge(local.list()[2]);
+  assert.equal(local.next('middle').path, 'new');
 });
 
 test('Git decorations use VS Code letters and show a readable status', () => {
@@ -372,35 +406,83 @@ test('resize guide moves a single image placement without uploading new pixels',
   assert.equal(guide(), '');
 });
 
-test('PNG preview scales and crops', async t => {
-  const path = join(fixture(t), 'fixture.png');
-  const png = new PNG({ width: 12, height: 8 });
-  png.data.fill(255);
-  writeFileSync(path, PNG.sync.write(png));
-  const pixels = await loadMedia(path, 1, 1);
-  const image = viewport(pixels, 2, 0.5, 0.5);
-  assert.equal(image.width, 6);
-  assert.equal(image.height, 4);
+test('horizontal hit testing on long lines preserves graphemes and tabs', () => {
+  const unit = '界\te\u0301';
+  const line = unit.repeat(2048);
+  for (const n of [1800, 100, 2047, 1800]) {
+    assert.equal(indexAt(line, n * 7), n * unit.length);
+    assert.equal(indexAt(line, n * 7 + 1), n * unit.length + 1);
+    assert.equal(indexAt(line, n * 7 + 4), n * unit.length + 2);
+  }
+  assert.equal(indexAt('a'.repeat(2048), 1800.5), 1801);
 });
 
-test('local MuPDF rasterizes a page and zoom increases resolution', { skip: !existsSync(new URL('./.runtime/usr/bin/mutool', import.meta.url)) }, async t => {
-  const path = join(fixture(t), 'fixture.pdf');
-  const objects = [
-    '<< /Type /Catalog /Pages 2 0 R >>',
-    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 72 72] >>',
-  ];
-  let pdf = '%PDF-1.4\n';
-  const offsets = [];
-  for (const [i, body] of objects.entries()) {
-    offsets.push(pdf.length);
-    pdf += `${i + 1} 0 obj\n${body}\nendobj\n`;
+test('Git diff accepts cancellation', async t => {
+  const root = fixture(t);
+  await git(root, ['init', '-q']);
+  const signal = AbortSignal.abort();
+  await assert.rejects(diff(root, { kind: 'worktree', path: 'example.txt' }, signal), { name: 'AbortError' });
+});
+
+test('launcher shows usage in help and refuses to uninstall a source checkout', t => {
+  const root = fixture(t);
+  const run = (...args) => spawnSync('sh', ['./ull', ...args], { encoding: 'utf8', env: { ...process.env, HOME: root } });
+  assert.match(run('-h').stdout, /^Usage: ull .*\n/);
+  assert.equal(run('--help').stdout, run('-h').stdout);
+  assert.match(run('-h').stdout, /uninstall/);
+  assert.equal(run('--bogus').status, 1);
+  assert.match(run('uninstall').stderr, /not a managed installation/);
+  assert.match(run('-u').stderr, /not a managed installation/);
+});
+
+test('launcher defaults to the current directory', t => {
+  const root = fixture(t), node = join(root, 'node_modules/.bin/node');
+  mkdirSync(dirname(node), { recursive: true });
+  writeFileSync(node, '#!/bin/sh\nprintf "%s\\n" "$PWD" "$2"\n', { mode: 0o755 });
+  const launcher = join(root, 'ull');
+  writeFileSync(launcher, readFileSync(new URL('./ull', import.meta.url)), { mode: 0o755 });
+  const cwd = join(root, 'project');
+  mkdirSync(cwd);
+  for (const [args, path] of [[[], '.'], [['.'], '.'], [['..'], '..']]) {
+    const result = spawnSync(launcher, args, { cwd, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, `${realpathSync(cwd)}\n${path}\n`);
   }
-  const xref = pdf.length;
-  pdf += 'xref\n0 4\n0000000000 65535 f \n' + offsets.map(n => `${String(n).padStart(10, '0')} 00000 n \n`).join('');
-  pdf += `trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
-  writeFileSync(path, pdf);
-  const page = await loadMedia(path, 1, 1);
-  const zoom = await loadMedia(path, 1, 2);
-  assert.equal(zoom.width, 2 * page.width);
+});
+
+test('managed launcher updates through the installer and uninstalls only Ull', t => {
+  const root = fixture(t), install = join(root, '.local/share/ull');
+  const release = join(install, 'v0.1.0'), bin = join(root, '.local/bin');
+  mkdirSync(release, { recursive: true });
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(install, '.ull-install'), '');
+  writeFileSync(join(release, 'ull'), readFileSync(new URL('./ull', import.meta.url)), { mode: 0o755 });
+  const launcher = join(bin, 'ull'), other = join(bin, 'other');
+  symlinkSync(join(release, 'ull'), launcher);
+  writeFileSync(other, 'keep');
+  const curl = join(bin, 'curl');
+  writeFileSync(curl, '#!/bin/sh\n[ "$6" = https://ull.rcel.xyz/install.sh ] || exit 2\nprintf \'echo updated\\n\' > "$8"\nexit "${CURL_STATUS:-0}"\n', { mode: 0o755 });
+  const run = (arg, extra) => spawnSync(launcher, [arg], { encoding: 'utf8', env: { ...process.env, HOME: root, PATH: `${bin}:${process.env.PATH}`, ...extra } });
+  assert.equal(run('--update').stdout, 'updated\n');
+  assert.equal(run('-u').stdout, 'updated\n');
+  const failed = run('-u', { CURL_STATUS: '1' });
+  assert.equal(failed.status, 1);
+  assert.equal(failed.stdout, '');
+  assert.equal(run('uninstall').status, 0);
+  assert.equal(existsSync(launcher), false);
+  assert.equal(existsSync(install), false);
+  assert.equal(readFileSync(other, 'utf8'), 'keep');
+});
+
+test('the text viewer rejects binary files and ASCII PDFs', t => {
+  const root = fixture(t);
+  for (const [name, bytes] of [
+    ['image.png', Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])],
+    ['binary', Buffer.from([0])],
+    ['document.pdf', '%PDF-1.4\n%%EOF\n'],
+  ]) {
+    const path = join(root, name);
+    writeFileSync(path, bytes);
+    assert.throws(() => readDocument(path), /Not a UTF-8 text file/);
+  }
 });

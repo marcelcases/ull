@@ -2,26 +2,22 @@ import { createImage, drawImage } from 'tui';
 
 // Probe the terminal rather than changing TERM: Rex advertises xterm-rex.
 export function probeGraphics(input = process.stdin, output = process.stdout) {
-  if (!input.isTTY || !output.isTTY || !input.setRawMode || process.env.TMUX || process.env.STY) return Promise.resolve(false);
+  if (!input.isTTY || !output.isTTY || process.env.TMUX || process.env.STY) return Promise.resolve(false);
   return new Promise(resolve => {
-    const raw = input.isRaw;
     let buffer = '';
     function done(supported) {
       clearTimeout(timer);
       input.off('data', read);
-      input.pause();
-      input.setRawMode(raw);
       resolve(supported);
     }
     function read(chunk) {
       buffer = (buffer + chunk).slice(-4096);
       if (/\x1b_Gi=74163;OK\x1b\\/.test(buffer)) done(true);
-      else if (/\x1b_Gi=74163;[^\x1b]+\x1b\\/.test(buffer) || /\x1b\[\?[0-9;]+c/.test(buffer)) done(false);
+      else if (/\x1b_Gi=74163;[^\x1b]+\x1b\\/.test(buffer)) done(false);
     }
-    const timer = setTimeout(() => done(false), 200);
-    input.setRawMode(true);
+    const timer = setTimeout(() => done(false), 200).unref();
     input.on('data', read);
-    output.write('\x1b_Gi=74163,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\\x1b[c');
+    output.write('\x1b_Gi=74163,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\');
   });
 }
 
@@ -128,8 +124,8 @@ export function drawFilterIcon(frame, x, y, bg, fg) {
     const width = 24, height = cellHeight;
     const rgb = color => color.slice(1).match(/../g).map(value => parseInt(value, 16));
     const base = rgb(bg), ink = rgb(fg), pixels = new Uint8Array(width * height * 4);
-    // Three right-aligned bars, longest first, with rounded ends.
-    const bars = [[3, 6, 20, 10], [8, 11, 20, 15], [13, 16, 20, 20]];
+    // Three centered bars, longest first, with rounded ends.
+    const bars = [[3, 5, 21, 9], [6, 10, 18, 14], [9, 15, 15, 19]];
     const coverage = (px, py, bar) => {
       const [x0, y0, x1, y1] = bar, radius = (y1 - y0) / 2;
       const dx = Math.max(x0 + radius - px, 0, px - (x1 - radius));

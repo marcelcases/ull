@@ -77,47 +77,51 @@ export function visiblePatch(rows, expanded) {
   return visible;
 }
 
+function nextUnreadEntry(entries, current, unread) {
+  const index = entries.findIndex(entry => entry.path === current);
+  for (let offset = 1; offset <= entries.length; offset++) {
+    const entry = entries[(index + offset) % entries.length];
+    if (entry.path !== current && unread(entry)) return entry;
+  }
+}
+
 export function createLocalChanges(onChange) {
-  const files = new Map(), directories = new Set(), pending = new Map();
+  const files = new Map(), directories = new Set(), recent = new Map();
   let started = false, ordered;
   return {
-    update(scan, scope = '', now = Date.now()) {
+    update(scan, scope = '') {
       let changed = false;
-      const record = (path, code, time) => {
-        if (!started) return;
-        pending.set(path, { path, code, time });
-        onChange?.(path);
-        changed = true;
+      const remove = path => {
+        files.delete(path);
+        if (recent.delete(path)) changed = true;
       };
       const subtree = !scope || directories.has(scope);
       if (subtree) {
         const inside = path => !scope || path === scope || path.startsWith(`${scope}/`);
         for (const path of directories) if (inside(path)) directories.delete(path);
-        for (const path of files.keys()) if (inside(path) && !scan.files.has(path)) {
-          files.delete(path);
-          record(path, 'D', now);
-        }
-      } else if (files.has(scope) && !scan.files.has(scope)) {
-        files.delete(scope);
-        record(scope, 'D', now);
-      }
+        for (const path of files.keys()) if (inside(path) && !scan.files.has(path)) remove(path);
+      } else if (!scan.files.has(scope)) remove(scope);
       for (const path of scan.directories) directories.add(path);
       for (const [path, entry] of scan.files) {
         const before = files.get(path);
         if (before?.stamp === entry.stamp) continue;
         files.set(path, entry);
-        record(path, !before || pending.get(path)?.code === 'A' ? 'A' : 'M', entry.time);
+        if (!started) continue;
+        recent.set(path, { path, time: entry.time, unread: true });
+        onChange?.(path);
+        changed = true;
       }
       started = true;
       if (changed) ordered = undefined;
       return changed;
     },
     directories,
-    list() { return ordered ??= [...pending.values()].sort((a, b) => b.time - a.time || a.path.localeCompare(b.path)); },
+    stamp(path) { return files.get(path)?.stamp; },
+    list() { return ordered ??= [...recent.values()].sort((a, b) => b.time - a.time || a.path.localeCompare(b.path)); },
+    next(current) { return nextUnreadEntry(this.list(), current, entry => entry.unread); },
     acknowledge(entry) {
-      if (pending.get(entry.path) !== entry) return false;
-      pending.delete(entry.path);
-      ordered = undefined;
+      if (recent.get(entry.path) !== entry || !entry.unread) return false;
+      entry.unread = false;
       return true;
     },
   };
@@ -140,11 +144,7 @@ export function createInbox() {
     },
     next(groups, current) {
       if (!unread.size) return;
-      const index = groups.findIndex(group => group.path === current);
-      for (let offset = 1; offset <= groups.length; offset++) {
-        const group = groups[(index + offset) % groups.length];
-        if (group.path !== current && unread.has(group.path)) return group;
-      }
+      return nextUnreadEntry(groups, current, group => unread.has(group.path));
     },
   };
 }

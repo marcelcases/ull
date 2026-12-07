@@ -1,8 +1,81 @@
 #!/bin/sh
 set -eu
 
-launcher=$(realpath -- "$0")
-home=$(dirname -- "$launcher")
+usage() {
+  printf '%s\n' 'Usage: ull [directory|file] | --help | --update | uninstall'
+}
+
+fail() {
+  printf 'ull: %s\n' "$1" >&2
+  exit 1
+}
+
+if [ "$#" -eq 0 ]; then
+  set -- .
+fi
+
+command=$1
+if [ "$command" = -- ]; then
+  shift
+  [ "$#" -eq 1 ] || fail 'expected one directory or file; see ull --help'
+  command=
+else
+  [ "$#" -eq 1 ] || fail 'expected one argument; see ull --help'
+fi
+
+case "$command" in
+  -h|--help)
+    usage
+    printf '%s\n' '' \
+      '  ull               Open the current project' \
+      '  ull FILE          Open a text file' \
+      '  -h, --help        Show help' \
+      '  -u, --update      Update a managed installation' \
+      '  uninstall        Remove a managed installation'
+    exit 0
+    ;;
+esac
+
+# Resolve launcher symlinks without requiring GNU realpath.
+launcher=$0
+case "$launcher" in /*) ;; *) launcher=$PWD/$launcher ;; esac
+links=0
+while [ -L "$launcher" ]; do
+  [ "$links" -lt 32 ] || fail 'too many launcher symlinks'
+  links=$((links + 1))
+  target=$(readlink "$launcher")
+  case "$target" in /*) launcher=$target ;; *) launcher=${launcher%/*}/$target ;; esac
+done
+home=$(CDPATH= cd -P "${launcher%/*}" && pwd -P)
+
+case "$command" in
+  -u|--update|uninstall)
+    install=$HOME/.local/share/ull
+    bin=$HOME/.local/bin/ull
+    [ ! -L "$install" ] && [ -f "$install/.ull-install" ] && [ -L "$bin" ] ||
+      fail 'not a managed installation; use the method you installed Ull with'
+    managed=$(CDPATH= cd -P "$install" && pwd -P)
+    version=${home##*/}
+    [ "${home%/*}" = "$managed" ] && [ "$version" != . ] &&
+      [ "$(readlink "$bin")" = "$install/$version/ull" ] ||
+      fail 'not the active managed installation'
+    if [ "$command" = uninstall ]; then
+      rm "$bin"
+      rm -rf "$install"
+      printf '%s\n' 'Ull uninstalled.'
+    else
+      script=$(mktemp "${TMPDIR:-/tmp}/ull-install.XXXXXXXX")
+      trap 'rm -f "$script"' EXIT
+      trap 'exit 1' HUP INT TERM
+      curl --proto '=https' --proto-redir '=https' -fsSL https://ull.rcel.xyz/install.sh -o "$script" ||
+        fail 'could not download the installer'
+      sh "$script"
+    fi
+    exit 0
+    ;;
+  -*) fail "unknown option: $command; see ull --help" ;;
+esac
+
 unset NODE_OPTIONS NODE_COMPILE_CACHE NODE_V8_COVERAGE
 export NODE_DISABLE_COMPILE_CACHE=1
 exec "$home/node_modules/.bin/node" "$home/.ull.mjs" "$@"

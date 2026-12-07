@@ -2,10 +2,9 @@
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { watch, statSync, readFileSync } from 'node:fs';
-import { runApp, paint, text, drawImage, truncate, widthOf, clusterAt, clusterEnd, createKeyReader } from 'tui';
+import { runApp, paint, text, truncate, widthOf, clusterAt, clusterEnd, createKeyReader } from 'tui';
 import { tree, scanProject, git, diff, parseStatus, gitStatusLabel, gitStatusColors, projectPathLabel } from './project.mjs';
-import { clean, display, readDocument, syncDocument, saveDocument, SaveConflict, layout, indexAt, edit, redo, selectWord, selectLine, gotoLine } from './editor.mjs';
-import { loadMedia, mediaType, viewport } from './preview.mjs';
+import { clean, display, readDocument, syncDocument, saveDocument, SaveConflict, layout, indexAt, seekCell, edit, redo, selectWord, selectLine, gotoLine } from './editor.mjs';
 import { drawCorners, drawPill, drawZoomIcon, drawFilterIcon, drawFolderChevron, probeGraphics } from './corners.mjs';
 import { groupChanges, sortChanges, parsePatch, visiblePatch, createInbox, createLocalChanges } from './review.mjs';
 import { lastEdited } from './time.mjs';
@@ -30,11 +29,19 @@ function highlighter(language) {
 const extensions = { js: 'javascript', mjs: 'javascript', cjs: 'javascript', ts: 'typescript', json: 'json', sh: 'bash', py: 'python', md: 'markdown' };
 const syntax = { keyword: '#bc9df8', string: '#9ddbaf', number: '#f5bc83', comment: '#81939d', literal: '#f5bc83', title: '#82c6fc', built_in: '#82c6fc', attr: '#82c6fc', section: '#b5efde', meta: '#a3a6e9' };
 const scrollTrack = '#2c323b', scrollThumb = '#697482';
-const C = { bar: '#202328', canvas: '#14171b', gap: '#0f1115', header: '#23272e', chip: '#444c58', active: '#2c333b', line: '#20262c', selection: '#25434a', ink: '#e1e6eb', muted: '#a0aab6', mint: '#a4ebd3', warm: '#f2be88', red: '#f2a4a8' };
-const root = resolve(process.argv[2] ?? '.');
+const C = { bar: '#202328', canvas: '#14171b', gap: '#0f1115', header: '#23272e', chip: '#444c58', active: '#2c333b', line: '#1a1e23', selection: '#25434a', ink: '#e1e6eb', muted: '#a0aab6', mint: '#a4ebd3', warm: '#f2be88', red: '#f2a4a8' };
+const target = resolve(process.argv[2] ?? '.');
+let targetInfo;
+try { targetInfo = statSync(target, { throwIfNoEntry: false }); }
+catch (error) { console.error(`ull: ${error.message}`); process.exit(1); }
+const singleFile = targetInfo?.isFile() ?? false;
+if (!singleFile && !targetInfo?.isDirectory()) {
+  console.error(`ull: expected an existing directory or regular file: ${target}`);
+  process.exit(1);
+}
+const root = singleFile ? dirname(target) : target;
 const rootLabel = display(projectPathLabel(root, homedir()));
-if (!statSync(root, { throwIfNoEntry: false })?.isDirectory()) { console.error('ull: expected a project directory'); process.exit(1); }
-const expanded = new Set(), watches = new Map(), stamps = new Map(), pulse = new Map(), docs = new Map();
+const expanded = new Set(), watches = new Map(), stamps = new Map(), pulse = new Map(), docs = new Map(), positions = new Map();
 let changeTimes = new Map();
 const inbox = createInbox(), localChanges = createLocalChanges(mark), localPaths = new Set();
 let localBaseline = false, pendingFullScan = false;
@@ -48,15 +55,16 @@ let message = '', isGit = false, first = true;
 let filterReads;
 let railRatio, projectRatio, dividerDrag;
 const guide = resizeGuide();
-const visibleGitChange = ({ path }) => !filterReads || filterReads.has(path) || inbox.isUnread(path);
+const unreadChange = entry => isGit ? inbox.isUnread(entry.path) : entry.unread;
+const visibleChange = entry => !filterReads || filterReads.has(entry.path) || unreadChange(entry);
 let gitDir, gitWatch, rawStatus, treeVersion = '', indexVersion = '', poll, activity = Date.now();
 let ctrlHeld = false, prefixMode = false, textPointer = false, ageTimer, ageDeadline;
-let rootPinned = false, rootHoverSuppressed = false, rootCopied = false, rootCopyTimer;
+let rootPinned = false, rootHoverSuppressed = false, copiedPath, copyTimer;
 let prompt, textDrag, horizontalDrag, search, lastQuery = '';
 const multiClick = { at: 0, count: 1, row: -1, path: '' };
 const menuVisible = () => !prompt && !finding() && (ctrlHeld || prefixMode);
 const watched = new Set();
-let app, geometry, debounce, pulseTimer, job, busy = false, pending = false, openID = 0, quitArmed = false, conflict;
+let app, geometry, debounce, pulseTimer, diffJob, busy = false, pending = false, openID = 0, quitArmed = false, conflict;
 const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
 const box = (x, y, columns, rows) => ({ x, y, columns: Math.max(0, columns), rows: Math.max(0, rows) });
 const dirty = doc => doc.value !== doc.original;
@@ -80,9 +88,18 @@ function directoryTime(path) {
 }
 function mark(path) {
   if (!path) return;
-  pulse.set(path, Date.now() + 1200);
-  clearTimeout(pulseTimer);
-  pulseTimer = setTimeout(() => { pulse.clear(); app.redraw(); }, 1250);
+  pulse.set(path, Date.now() + 2000);
+  if (!pulseTimer) schedulePulseExpiry();
+}
+function schedulePulseExpiry() {
+  let earliest = Infinity;
+  for (const deadline of pulse.values()) earliest = Math.min(earliest, deadline);
+  pulseTimer = Number.isFinite(earliest) ? setTimeout(() => {
+    const now = Date.now();
+    for (const [path, deadline] of pulse) if (deadline <= now) pulse.delete(path);
+    schedulePulseExpiry();
+    app.redraw();
+  }, Math.max(1, earliest - Date.now())) : undefined;
 }
 function scheduleRefresh(path = '') {
   if (!isGit) localPaths.add(path);
@@ -121,7 +138,9 @@ function watchBackground() {
 function gitVersion() {
   if (!gitDir) return '';
   const head = join(gitDir, 'HEAD');
-  const ref = readFileSync(head, 'utf8').trim().match(/^ref: (refs\/.+)$/)?.[1];
+  let ref;
+  try { ref = readFileSync(head, 'utf8').trim().match(/^ref: (refs\/.+)$/)?.[1]; }
+  catch (error) { if (error.code !== 'ENOENT') throw error; }
   return `${stampAt(join(gitDir, 'index'))}:${stampAt(head)}:${ref ? stampAt(join(gitDir, ref)) : ''}:${stampAt(join(gitDir, 'packed-refs'))}`;
 }
 function watchGit(path) {
@@ -153,20 +172,20 @@ async function refresh(full = false) {
   busy = true;
   let redraw = first;
   try {
-    scanTree();
+    if (!first) scanTree();
     const nextTree = files.map(f => f.path + (f.folder ? '/' : '')).join('\0');
     if (treeVersion !== nextTree) { redraw = true; treeVersion = nextTree; if (isGit) watchBackground(); }
     const next = new Map();
     const track = path => {
       if (next.has(path)) return;
       try {
-        const stamp = stampAt(join(root, path));
+        const stamp = isGit ? stampAt(join(root, path)) : localChanges.stamp(path) ?? '';
         next.set(path, stamp);
-        if (!first && stamps.get(path) !== stamp) { mark(path); redraw = true; }
+        if (!first && stamps.get(path) !== stamp) { if (isGit) mark(path); redraw = true; }
       } catch { /* The file may disappear during a scan. */ }
     };
-    for (const file of files) if (!file.folder) track(file.path);
     if (isGit) {
+      for (const file of files) if (!file.folder) track(file.path);
       const status = await git(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all']);
       let orderChanged = rawStatus !== status;
       if (orderChanged) {
@@ -198,7 +217,7 @@ async function refresh(full = false) {
         if (current && (view.type === 'diff-cleared' || view.token !== patchToken(current, nextIndex, next.get(current.path)))) {
           void showDiff(current, { keep: true, stamp: next.get(current.path) });
         } else if (!current && view.type === 'diff') {
-          openID++; view = { ...view, type: 'diff-cleared', patch: null, content: [{ type: 'meta', text: 'This change is no longer present.' }], top: 0 }; redraw = true;
+          diffJob?.abort(); openID++; view = { ...view, type: 'diff-cleared', patch: null, content: [{ type: 'meta', text: 'This change is no longer present.' }], top: 0 }; redraw = true;
         }
       }
     } else redraw = scanLocalChanges(full) || redraw;
@@ -231,7 +250,7 @@ async function refresh(full = false) {
 function patchToken(group, index, stamp) {
   return JSON.stringify([groupKey(group), group.parts.some(row => row.kind !== 'new') ? index : '', stamp ?? '']);
 }
-async function readPatch(group) {
+async function readPatch(group, signal) {
   const stagedOnly = group.parts.length === 1 && group.parts[0].kind === 'staged';
   return Promise.all(group.parts.map(async row => {
     if (row.kind === 'new') {
@@ -242,11 +261,11 @@ async function readPatch(group) {
       }
       catch { return { kind: 'new', raw: 'Untracked binary or large file — open it from Project.' }; }
     }
-    return { kind: row.kind, raw: await diff(root, row), jump: stagedOnly || row.kind === 'worktree' || row.kind === 'conflict' };
+    return { kind: row.kind, raw: await diff(root, row, signal), jump: stagedOnly || row.kind === 'worktree' || row.kind === 'conflict' };
   }));
 }
 async function showDiff(group, { keep = false, stamp, read = false } = {}) {
-  if (!keep) { job?.abort(); message = ''; gitScrolled = false; }
+  if (!keep) { message = ''; gitScrolled = false; }
   let currentStamp = stamp;
   if (currentStamp === undefined) try { currentStamp = stampAt(join(root, group.path)); } catch { /* File disappeared. */ }
   const previous = keep ? view : {};
@@ -258,8 +277,10 @@ async function showDiff(group, { keep = false, stamp, read = false } = {}) {
   const activeFilter = filterReads;
   view = { ...previous, type: 'diff', path: group.path, token, mtime, reading, gitParts: group.parts, top: previous.top ?? 0, left: previous.left ?? 0, folds: previous.folds ?? new Set(), content: previous.content ?? [{ type: 'meta', text: 'Loading diff…' }] };
   const id = ++openID;
+  diffJob?.abort();
+  const job = diffJob = new AbortController();
   try {
-    const sections = await readPatch(group);
+    const sections = await readPatch(group, job.signal);
     if (id !== openID) return;
     view.patch = parsePatch(sections);
     if (read && inbox.acknowledge(group, currentStamp) && activeFilter === filterReads) activeFilter?.add(group.path);
@@ -267,21 +288,19 @@ async function showDiff(group, { keep = false, stamp, read = false } = {}) {
     view.top = clamp(view.top, 0, view.content.length - 1);
     void colorPatch(view);
   } catch { if (id === openID) { view.patch = null; view.content = [{ type: 'meta', text: 'Diff unavailable or too large.' }]; } }
+  finally { if (diffJob === job) diffJob = undefined; }
   if (id === openID) app?.redraw();
 }
 const fromChanges = () => view.type === 'diff' || view.type === 'diff-cleared' || Boolean(view.localChange);
 function openChange(entry, read = false) {
   if (isGit) { void showDiff(entry, { read }); return; }
   gitScrolled = false;
-  if (entry.code === 'D') {
-    openID++; job?.abort(); message = '';
-    view = { type: 'error', path: entry.path, error: 'File deleted' };
-  } else openFile(entry);
+  openFile(entry);
   view.localChange = entry;
-  if (read) localChanges.acknowledge(entry);
+  if (read && localChanges.acknowledge(entry)) filterReads?.add(entry.path);
 }
 function nextUnread() {
-  if (view.localChange) return localChanges.list().find(entry => entry.path !== view.path);
+  if (view.localChange) return localChanges.next(view.path);
   if (view.type === 'diff' && view.reading && view.patch) return inbox.next(changes, view.path);
 }
 function openNextChange() {
@@ -290,25 +309,13 @@ function openNextChange() {
   focus = 'main';
   openChange(group, true);
 }
-async function renderMedia(state, reload = true) {
-  job?.abort();
-  const controller = job = new AbortController();
-  if (reload) { state.image = null; state.error = ''; }
-  try {
-    const pixels = reload || !state.pixels ? await loadMedia(join(root, state.path), state.page, state.zoom, controller.signal) : state.pixels;
-    if (controller.signal.aborted) return;
-    state.pixels = pixels;
-    state.image = viewport(pixels, state.zoom, state.x, state.y);
-  } catch (error) { if (!controller.signal.aborted) state.error = error.message; }
-  app?.redraw();
-}
 function browseFiles(direction, source = fromChanges() ? 'git' : view.path ? 'tree' : focus) {
   const inGit = source === 'git';
   const rows = inGit ? changeList() : files;
   const active = rows.findIndex(row => row.path === view.path);
   for (let i = (active < 0 && direction < 0 ? rows.length : active) + direction; i >= 0 && i < rows.length; i += direction) {
     const row = rows[i];
-    if (row.folder || inGit && isGit && !visibleGitChange(row)) continue;
+    if (row.folder || inGit && !visibleChange(row)) continue;
     if (inGit) { focus = 'git'; openChange(row, !isGit); }
     else { treeIndex = i; focus = 'tree'; openFile(row); }
     return true;
@@ -330,23 +337,31 @@ function openFile(file) {
     if (expanded.has(file.path)) expanded.delete(file.path); else expanded.add(file.path);
     scanTree(); return;
   }
-  message = ''; openID++; job?.abort();
+  stopWheel();
+  message = ''; openID++; diffJob?.abort();
   const { path } = file;
   let mtime;
   try { mtime = mtimeOf(stampAt(join(root, path))); } catch { /* File disappeared. */ }
-  if (mediaType(path)) {
-    focus = 'main';
-    view = { type: 'media', path, mtime, page: 1, zoom: 1, x: 0.5, y: 0.5, pdf: /\.pdf$/i.test(path) };
-    void renderMedia(view);
-  } else {
-    try {
-      const cached = docs.get(path);
-      const doc = cached ? syncDocument(cached) : readDocument(join(root, path));
-      docs.set(path, doc);
-      for (const [name, candidate] of docs) if (name !== path && !dirty(candidate) && !candidate.undo.length) docs.delete(name);
-      view = { type: 'editor', path, mtime, doc, editing: false };
-    } catch (error) { view = { type: 'error', path, mtime, error: error.message }; }
-  }
+  try {
+    const cached = docs.get(path);
+    const doc = cached ? syncDocument(cached) : readDocument(join(root, path));
+    const position = positions.get(path);
+    if (!cached && position) {
+      doc.cursor = Math.min(position.cursor, doc.value.length);
+      doc.anchor = position.hash === doc.hash ? position.anchor : doc.cursor;
+      doc.top = position.top;
+      doc.left = position.left;
+      positions.delete(path);
+    }
+    docs.set(path, doc);
+    for (const [name, candidate] of docs) {
+      if (name === path || dirty(candidate) || candidate.undo.length || candidate.redo.length) continue;
+      const { cursor, anchor, top, left, hash } = candidate;
+      positions.set(name, { cursor, anchor, top, left, hash });
+      docs.delete(name);
+    }
+    view = { type: 'editor', path, mtime, doc, editing: false };
+  } catch (error) { view = { type: 'error', path, mtime, error: error.message }; }
 }
 
 const entities = { amp: '&', lt: '<', gt: '>', quot: '"', '#x27': "'" };
@@ -473,7 +488,7 @@ function draw(frame) {
   const width = right - left - 2, height = end - top;
   const minRail = 17, maxRail = Math.min(Math.floor(width * 0.55), width - 24);
   const minGitY = top + 5, maxGitY = end - 4;
-  const rail = zoomed || w < 46 || h < 12 ? 0 : clamp(railRatio === undefined ? Math.min(34, Math.floor(w * 0.29)) : Math.round(railRatio * width), minRail, maxRail);
+  const rail = singleFile || zoomed || w < 46 || h < 12 ? 0 : clamp(railRatio === undefined ? Math.min(34, Math.floor(w * 0.29)) : Math.round(railRatio * width), minRail, maxRail);
   const mainX = rail ? left + rail + 2 : left;
   const gitY = clamp(projectRatio === undefined ? Math.floor(h * 0.57) : top + Math.round(projectRatio * height), minGitY, maxGitY);
   const projectPane = box(left, top, rail, gitY - top - 1);
@@ -483,7 +498,7 @@ function draw(frame) {
   const find = finding();
   const doc = view.type === 'editor' ? view.doc : null;
   const editor = doc && layout(doc);
-  const gutter = mainX + 6, mapX = right - 2, diffGutter = mainX + 13;
+  const gutter = mainX + 8, mapX = right - 2, diffGutter = mainX + 15;
   const rows = mainPane.rows - 1 - Number(Boolean(find || prompt));
   const editorColumns = n => Math.max(1, (editor.lines.length > n ? mapX : right) - gutter - 1);
   const codeColumns = Math.max(1, mapX - diffGutter);
@@ -526,69 +541,69 @@ function draw(frame) {
     const clip = box(left, top, rail - 1, end - top);
     const allChanges = changeList();
     const count = String(allChanges.length), countWidth = count.length + 2;
-    const filter = isGit ? box(left + rail - 5, gitY, 4, 1) : undefined;
-    const countX = (filter ? filter.x - 1 : left + rail - 1) - countWidth;
+    const filter = box(left + rail - 5, gitY, 4, 1);
+    const countX = filter.x - 1 - countWidth;
     for (const [pane, title] of [[projectPane, display(basename(root)) || root], [gitPane, 'Changes']]) {
       paint(frame, pane, { bg: C.canvas });
       paint(frame, box(pane.x, pane.y, pane.columns, 1), { bg: C.header });
       label(left + 1, pane.y, title, C.ink, true, pane === gitPane ? box(left, gitY, countX - left, 1) : clip, C.header);
     }
-    if (filter) {
-      const [filterBg, filterFg] = toggleColors(filterReads);
-      chip(filter, frame.graphics ? ' ' : '≡', filterBg, filterFg);
-      if (frame.graphics) drawFilterIcon(frame, filter.x + 1, gitY, filterBg, filterFg);
-      geometry.gitFilter = filter;
-    }
+    const [filterBg, filterFg] = toggleColors(filterReads);
+    chip(filter, frame.graphics ? ' ' : '≡', filterBg, filterFg);
+    if (frame.graphics) drawFilterIcon(frame, filter.x + 1, gitY, filterBg, filterFg);
+    geometry.changeFilter = filter;
     chip(box(countX, gitY, countWidth, 1), count);
     const fromGit = fromChanges();
-    const gitList = filterReads ? allChanges.filter(visibleGitChange) : allChanges;
+    const gitList = filterReads ? allChanges.filter(visibleChange) : allChanges;
     geometry.gitList = gitList;
     treeTop = clamp(treeTop, 0, Math.max(0, files.length - projectRows));
     if (!treeScrolled) treeTop = scroll(treeIndex, treeTop, projectRows);
     const gitSelected = fromGit ? gitList.findIndex(file => file.path === view.path) : -1;
     gitTop = clamp(gitTop, 0, Math.max(0, gitList.length - gitRows));
     if (!gitScrolled && gitSelected >= 0) gitTop = scroll(gitSelected, gitTop, gitRows);
-    const row = (y, file, prefix, shown, color) => {
-      const live = (pulse.get(file.path) ?? 0) > Date.now();
+    const now = Date.now();
+    const row = (y, file, prefix, shown, color, inChanges = false) => {
+      const live = (pulse.get(file.path) ?? 0) > now;
       const modified = docs.has(file.path) && dirty(docs.get(file.path));
-      const change = Boolean(file.parts || file.code), highlighted = change && live;
-      const bg = highlighted ? C.chip : shown ? '#353940' : C.canvas;
-      if (shown || highlighted) paint(frame, box(left, y, rail, 1), { bg });
+      const change = Boolean(file.parts);
+      const bg = live ? C.chip : shown ? '#353940' : C.canvas;
+      if (shown || live) paint(frame, box(left, y, rail, 1), { bg });
       label(left, y, live ? '▏' : modified ? '•' : ' ', live ? C.mint : modified ? C.warm : C.muted, true, clip, bg);
       if (change) {
         for (const [i, code] of [...prefix.trimEnd()].entries()) label(left + 1 + i, y, code, gitStatusColors[code] ?? C.muted, false, clip, bg);
       } else label(left + 1, y, prefix, live ? C.mint : color, false, clip, bg);
-      const nameClip = change ? box(left, top, rail - 3, end - top) : clip;
-      label(left + 1 + widthOf(prefix), y, file.name ?? file.path, C.ink, shown || highlighted, nameClip, bg);
-      if (change && (!isGit || inbox.isUnread(file.path))) label(left + rail - 2, y, '●', '#ffffff', true, clip, bg);
+      const nameClip = inChanges ? box(left, top, rail - 3, end - top) : clip;
+      label(left + 1 + widthOf(prefix), y, inChanges ? basename(file.path) : file.name ?? file.path, C.ink, shown || live, nameClip, bg);
+      if (inChanges && unreadChange(file)) label(left + rail - 2, y, '●', '#ffffff', true, clip, bg);
       if (file.folder && frame.graphics) drawFolderChevron(frame, left + widthOf(prefix) - 1, y, expanded.has(file.path), bg, C.muted);
     };
     files.slice(treeTop, treeTop + projectRows).forEach((file, i) => {
-      const disclosure = file.folder ? frame.graphics ? '  ' : expanded.has(file.path) ? '⌄ ' : '› ' : '  ';
+      const disclosure = file.folder ? frame.graphics ? '  ' : expanded.has(file.path) ? '⌄ ' : '› ' : '';
       row(top + 1 + i, file, '  '.repeat(Math.min(file.depth, 6)) + disclosure, !fromGit && view.path === file.path, C.muted);
     });
     gitList.slice(gitTop, gitTop + gitRows).forEach((file, i) => {
-      const codes = file.parts ? [...new Set(file.parts.map(part => part.code))].join('') : file.code;
-      row(gitY + 1 + i, file, `${codes} `, fromGit && view.path === file.path, C.warm);
+      const prefix = file.parts ? `${[...new Set(file.parts.map(part => part.code))].join('')} ` : '';
+      row(gitY + 1 + i, file, prefix, fromGit && view.path === file.path, C.warm, true);
     });
     if (!gitList.length) {
-      const hint = !isGit ? (rail < 19 ? 'No Git repo' : 'No Git repository') : filterReads ? 'No unread files' : 'Working tree clean';
+      const hint = filterReads ? 'No unread files' : isGit ? 'Working tree clean' : 'No changes yet';
       label(left + 1, gitY + 1, hint, C.muted, false, clip, C.canvas);
     }
   }
   const name = view.path ?? '';
   const unsaved = doc && dirty(doc);
   const badge = unsaved ? '● Unsaved · Ctrl+S' : doc?.conflict ? 'Changed on disk' : '';
-  const status = view.type === 'media' ? ` · ${Math.round(view.zoom * 100)}%${view.pdf ? ` · page ${view.page}` : ''}` : '';
   const zoomButton = box(right - 5, top, 4, 1);
-  const controlsEnd = zoomButton.x - 1;
+  const controlsEnd = singleFile ? right - 1 : zoomButton.x - 1;
   const badgeX = controlsEnd - widthOf(badge);
   const mainHeader = C.header;
   paint(frame, box(mainX, top, mainPane.columns, 1), { bg: mainHeader });
-  const [zoomBg, zoomFg] = toggleColors(zoomed);
-  chip(zoomButton, frame.graphics ? ' ' : zoomed ? '❐' : '⛶', zoomBg, zoomFg);
-  if (frame.graphics) drawZoomIcon(frame, zoomButton.x + 1, top, zoomed, zoomBg, zoomFg);
-  geometry.zoomButton = zoomButton;
+  if (!singleFile) {
+    const [zoomBg, zoomFg] = toggleColors(zoomed);
+    chip(zoomButton, frame.graphics ? ' ' : zoomed ? '❐' : '⛶', zoomBg, zoomFg);
+    if (frame.graphics) drawZoomIcon(frame, zoomButton.x + 1, top, zoomed, zoomBg, zoomFg);
+    geometry.zoomButton = zoomButton;
+  }
   const showBadge = badge && badgeX > mainX + 6;
   let titleEnd = showBadge ? badgeX - 1 : controlsEnd;
   let ageNext;
@@ -613,8 +628,7 @@ function draw(frame) {
       infoEnd = button.x;
     }
     const parts = view.gitParts ?? [];
-    const localStatus = { A: 'Created', M: 'Modified', D: 'Deleted' }[view.localChange?.code];
-    const state = truncate(localStatus ?? (view.type === 'diff' ? gitStatusLabel(parts) : 'No change'), Math.max(0, infoEnd - mainX - 8));
+    const state = isGit ? truncate(view.type === 'diff' ? gitStatusLabel(parts) : 'No change', Math.max(0, infoEnd - mainX - 8)) : '';
     const gap = 3;
     const ageX = state ? placeAge(infoEnd - 1, mainX + 4 + widthOf(state) + gap) : undefined;
     const stateX = (ageX === undefined ? infoEnd - 1 : ageX - gap) - widthOf(state);
@@ -623,23 +637,26 @@ function draw(frame) {
       label(stateX, top, state.slice(0, 6), gitStatusColors[parts[0].code] ?? C.muted, false, stateClip, mainHeader);
       label(stateX + 6, top, state.slice(6, 9), C.muted, false, stateClip, mainHeader);
       label(stateX + 9, top, state.slice(9), gitStatusColors[parts[1].code] ?? C.muted, false, stateClip, mainHeader);
-    } else if (state) label(stateX, top, state, gitStatusColors[view.localChange?.code ?? (view.type === 'diff' ? parts[0]?.code : undefined)] ?? C.muted, false, mainPane, mainHeader);
+    } else if (state) label(stateX, top, state, gitStatusColors[view.type === 'diff' ? parts[0]?.code : undefined] ?? C.muted, false, mainPane, mainHeader);
     titleEnd = (state ? stateX : infoEnd) - 1;
   } else {
     const ageX = placeAge(titleEnd - 1, mainX + 5);
     if (ageX !== undefined) titleEnd = ageX - 1;
   }
   scheduleAge(ageNext);
-  label(mainX + 1, top, `${clean(name)}${status}`, C.ink, true, box(mainX, top, titleEnd - mainX, 1), mainHeader);
+  const title = basename(name);
+  const titleClip = box(mainX, top, titleEnd - mainX, 1);
+  if (title) geometry.viewerTitle = titleClip;
+  label(mainX + 1, top, title, C.ink, true, titleClip, mainHeader);
   if (showBadge) label(badgeX, top, badge, C.warm, true, mainPane, mainHeader);
   if (doc) {
     const { lines, offsets, row, col } = editor;
+    doc.top = clamp(doc.top, 0, lines.length - 1);
     const map = lines.length > body.rows;
-    geometry.editorMap = map;
     const available = columns;
     const editing = focus === 'main' && view.editing;
     const colors = highlighted(doc, lines);
-    const matches = currentSearch();
+    const matches = visibleSearch();
     const searchBg = index => matchBackground(matches, index);
     const low = Math.min(doc.cursor, doc.anchor), high = Math.max(doc.cursor, doc.anchor);
     for (let i = doc.top; i < Math.min(lines.length, doc.top + body.rows); i++) {
@@ -648,6 +665,9 @@ function draw(frame) {
       if (i === row && editing) paint(frame, box(mainX, y, body.columns, 1), { bg: baseBg });
       label(mainX + 1, y, String(i + 1).padStart(4), C.muted, false, frame.rect, baseBg);
       let x = 0, offset = offsets[i];
+      if (!lines[i] && i + 1 < lines.length && doc.left === 0 && low <= offset && offset < high) {
+        paint(frame, box(gutter, y, 1, 1), { bg: C.selection });
+      }
       for (const span of (doc.syntaxSource?.[i] === lines[i] && colors?.[i]) || [{ value: lines[i] }]) {
         if (!/[^\x20-\x7e]/.test(span.value)) {
           const endX = x + span.value.length;
@@ -666,13 +686,17 @@ function draw(frame) {
             write(start, to, bg);
           } else if (from < to) { write(from, a, baseBg); write(a, b, C.selection); write(b, to, baseBg); }
           x = endX;
-        } else for (let j = 0; j < span.value.length && x < doc.left + available;) {
-          const end = clusterEnd(clusterAt(span.value, j)), cells = display(span.value.slice(j, end));
-          const width = widthOf(cells);
-          if (x >= doc.left && x + width <= doc.left + available) {
-            text(frame, gutter + x - doc.left, y, cells, { fg: span.fg ?? C.ink, bg: (matches && searchBg(offset + j)) || (low <= offset + j && offset + j < high ? C.selection : baseBg) });
+        } else {
+          let [j, skipped] = seekCell(span.value, doc.left - x);
+          x += skipped;
+          while (j < span.value.length && x < doc.left + available) {
+            const end = clusterEnd(clusterAt(span.value, j)), cells = display(span.value.slice(j, end));
+            const width = widthOf(cells);
+            if (x >= doc.left && x + width <= doc.left + available) {
+              text(frame, gutter + x - doc.left, y, cells, { fg: span.fg ?? C.ink, bg: (matches && searchBg(offset + j)) || (low <= offset + j && offset + j < high ? C.selection : baseBg) });
+            }
+            x += width; j = end;
           }
-          x += width; j = end;
         }
         offset += span.value.length;
         if (x >= doc.left + available) break;
@@ -692,7 +716,7 @@ function draw(frame) {
     geometry.diffColumns = codeColumns;
     geometry.hoveredDiffRow = diffHoverRow(frame.pointer.x, frame.pointer.y);
     const code = box(diffGutter, body.y, codeColumns, body.rows);
-    const matches = currentSearch();
+    const matches = visibleSearch();
     view.content.slice(view.top, view.top + body.rows).forEach((line, i) => {
       const y = body.y + i;
       if (!isDiffLine(line)) {
@@ -725,10 +749,13 @@ function draw(frame) {
           if (skip >= width || x >= mapX) continue;
           let start = 0, skipped = 0;
           if (ascii) start = skipped = Math.max(0, skip);
-          else while (skipped < skip && start < value.length) {
-            const cluster = clusterAt(value, start), end = clusterEnd(cluster);
-            skipped += widthOf(value.slice(start, end));
-            start = end;
+          else {
+            [start, skipped] = seekCell(value, skip);
+            while (skipped < skip && start < value.length) {
+              const end = clusterEnd(clusterAt(value, start));
+              skipped += widthOf(value.slice(start, end));
+              start = end;
+            }
           }
           x += skipped - Math.max(0, skip);
           const baseBg = j === 1 ? markBg : bg;
@@ -736,7 +763,7 @@ function draw(frame) {
           if (matches && matches.scan.groups.some(group =>
             group[lowerBound(group, startOffset - matches.scan.length + 1)] < lineOffset + offset + edges[j + 1])) {
             const raw = span.value.slice(edges[j], edges[j + 1]);
-            let index = ascii && raw === value ? start : 0, cells = ascii && raw === value ? skipped : 0;
+            let [index, cells] = raw === value ? [start, skipped] : seekCell(raw, skipped);
             for (; index < raw.length;) {
               const end = clusterEnd(clusterAt(raw, index));
               const glyph = display(raw.slice(index, end));
@@ -771,9 +798,8 @@ function draw(frame) {
         text(frame, mapX, body.y + i, '▎', { fg, bg: C.canvas });
       }
     }
-  } else if (view.type === 'media' && view.image) drawImage(frame, box(body.x + 1, body.y, body.columns - 2, body.rows), view.image);
-  else if (view.error || view.type === 'media') {
-    label(mainX + 1, body.y + Math.floor(body.rows / 2), view.error ?? 'Rendering preview…', view.error ? C.warm : C.muted, false, body);
+  } else if (view.error) {
+    label(mainX + 1, body.y + Math.floor(body.rows / 2), view.error, C.warm, false, body);
   }
   if (maxLeft > 0 && !conflict && !menuVisible() && (activity.leftTimer || horizontalDrag?.surface === surface)) {
     const track = box(doc ? gutter : diffGutter, h - 1, columns, 1);
@@ -806,7 +832,7 @@ function draw(frame) {
     const maxWidth = body.columns - 2;
     if (widthOf(title + status) + 5 > maxWidth) status = '';
     const available = Math.max(0, maxWidth - widthOf(title + status) - 3);
-    let input = display(find?.query ?? prompt.value);
+    let input = display((find?.query ?? prompt.value).replaceAll('\n', '↵'));
     if (widthOf(input) > available) {
       let suffix = '', width = 1;
       for (const char of [...input].reverse()) {
@@ -820,7 +846,7 @@ function draw(frame) {
     const rect = box(body.x + 1, body.y + body.rows, Math.min(maxWidth, widthOf(value + status) + 3), 1);
     paint(frame, rect, { bg: C.header });
     drawPill(frame, rect, C.canvas, C.header);
-    label(rect.x + 1, rect.y, value, C.ink, false, rect, C.header);
+    label(rect.x + 1, rect.y, value, C.ink, true, rect, C.header);
     const cursor = Math.min(rect.x + rect.columns - 1, rect.x + 1 + widthOf(value));
     if (status) label(cursor, rect.y, status, C.muted, false, rect, C.header);
     frame.cursor = { x: cursor, y: rect.y };
@@ -831,18 +857,33 @@ function draw(frame) {
     drawCorners(frame, gitPane, C.gap, C.header, C.canvas);
   }
   drawCorners(frame, mainPane, C.gap, mainHeader, C.canvas);
-  if (rail && !conflict && !dividerDrag) {
-    const x = left, available = (geometry.nextButton?.x ?? zoomButton.x) - x - 6;
-    const lead = rootLabel.startsWith('~/') ? '~/…/' : '/…/';
-    const value = widthOf(rootLabel) <= available ? rootLabel : lead + truncate(display(basename(root)), available - widthOf(lead));
-    const tip = box(x, top, Math.max(9, widthOf(value) + 3), 1);
-    const { x: px, y: py } = frame.pointer;
-    geometry.rootHover = !rootHoverSuppressed && (overProjectTitle(px, py) || hadRootTooltip && insideRect(tip, px, py));
-    if (rootPinned || geometry.rootHover) {
-      geometry.rootTooltip = tip;
+  if (!conflict && !dividerDrag) {
+    const fitPath = (path, name, room, lead) =>
+      widthOf(path) <= room ? path : truncate(lead + truncate(display(name), Math.max(0, room - widthOf(lead))), room);
+    const pathTip = (tip, value, bg) => {
       paint(frame, tip, { bg: C.chip });
-      drawPill(frame, tip, C.header, C.chip);
-      label(x + 1, tip.y, rootCopied ? 'Copied' : value, C.ink, false, tip, C.chip);
+      drawPill(frame, tip, bg, C.chip);
+      label(tip.x + 1, tip.y, value, C.ink, false, tip, C.chip);
+    };
+    const { x: px, y: py } = frame.pointer;
+    if (rail) {
+      const available = (geometry.nextButton?.x ?? zoomButton.x) - left - 6;
+      const value = fitPath(rootLabel, basename(root), available, rootLabel.startsWith('~/') ? '~/…/' : '/…/');
+      const tip = box(left, top, Math.max(9, widthOf(value) + 3), 1);
+      geometry.rootHover = !rootHoverSuppressed && (overProjectTitle(px, py) || hadRootTooltip && insideRect(tip, px, py));
+      if (rootPinned || geometry.rootHover) {
+        geometry.rootTooltip = tip;
+        pathTip(tip, copiedPath === root ? 'Copied' : value, C.header);
+      }
+    }
+    geometry.viewerHover = overViewerTitle(px, py);
+    if (geometry.viewerHover) {
+      const room = titleClip.columns - 3;
+      const value = fitPath(display(name), title, room, name === title ? '' : '…/');
+      const copied = copiedPath === join(root, name);
+      const tip = box(mainX, top, Math.min(titleClip.columns, Math.max(copied ? 9 : 0, widthOf(value) + 3)), 1);
+      geometry.viewerTooltip = tip;
+      pathTip(tip, copied ? 'Copied' : value, mainHeader);
     }
   }
   if (dividerDrag && !frame.graphics) paint(frame, dividerGuideRect(), { bg: '#78818d' });
@@ -877,7 +918,7 @@ function draw(frame) {
 function reveal(doc) {
   const { row, col } = layout(doc);
   doc.top = scroll(row, doc.top, geometry?.body.rows ?? 1);
-  doc.left = scroll(col, doc.left, (geometry?.body.columns ?? 8) - (geometry?.editorMap ? 9 : 7));
+  doc.left = scroll(col, doc.left, geometry?.editorColumns ?? 1);
 }
 let wheelScroll, wheelScrollX;
 function stopWheelScrollX() {
@@ -1003,11 +1044,14 @@ function insideRect(rect, x, y) {
   return Boolean(rect && x >= rect.x && x < rect.x + rect.columns && y >= rect.y && y < rect.y + rect.rows);
 }
 function overProjectTitle(x, y) { return insideRect(geometry?.projectTitle, x, y); }
-function copyRoot(frame) {
-  frame.copy(root);
-  rootCopied = true;
-  clearTimeout(rootCopyTimer);
-  rootCopyTimer = setTimeout(() => { rootCopied = false; app.redraw(); }, 950).unref();
+function overViewerTitle(x, y) {
+  return !conflict && !dividerDrag && geometry?.viewerTitle?.columns > 3 && insideRect(geometry.viewerTitle, x, y);
+}
+function copyPath(frame, path) {
+  frame.copy(path);
+  copiedPath = path;
+  clearTimeout(copyTimer);
+  copyTimer = setTimeout(() => { copiedPath = undefined; app.redraw(); }, 950).unref();
 }
 function click(mouse, frame) {
   if (!geometry) return false;
@@ -1046,10 +1090,14 @@ function click(mouse, frame) {
   }
   if (action === 'move' || action === 'drag') {
     const hover = (overTitle || overTip) && !conflict && !rootHoverSuppressed;
-    return hover !== Boolean(geometry.rootHover) || diffHoverRow(x, y) !== (geometry.hoveredDiffRow ?? -1);
+    return hover !== Boolean(geometry.rootHover) || overViewerTitle(x, y) !== Boolean(geometry.viewerHover) || diffHoverRow(x, y) !== (geometry.hoveredDiffRow ?? -1);
   }
   if (action === 'press' && mouse.button === 'left') {
-    if (overTip && !conflict) { copyRoot(frame); return true; }
+    if (overTip && !conflict) { copyPath(frame, root); return true; }
+    if (overViewerTitle(x, y) && inside(geometry.viewerTooltip)) {
+      copyPath(frame, join(root, view.path));
+      return true;
+    }
     if (overTitle && !conflict) {
       rootPinned = !rootPinned;
       rootHoverSuppressed = !rootPinned;
@@ -1081,7 +1129,6 @@ function click(mouse, frame) {
     }
     if (view.type === 'editor') scrollWithWheel(view.doc, step, layout(view.doc).lines.length - 1);
     else if (view.content) scrollWithWheel(view, step, view.content.length - 1);
-    else if (view.type === 'media') { view.y = clamp(view.y + step / 15, 0, 1); void renderMedia(view, false); }
     return true;
   }
   if (action !== 'press' || mouse.button !== 'left') return false;
@@ -1092,7 +1139,7 @@ function click(mouse, frame) {
     const row = y - projectPane.y - 1;
     if (row >= 0 && row < projectRows && files[treeTop + row]) { treeIndex = treeTop + row; openFile(files[treeIndex]); }
   } else if (inGit) {
-    if (geometry.gitFilter && inside(geometry.gitFilter)) { toggleGitFilter(); return true; }
+    if (inside(geometry.changeFilter)) { toggleChangeFilter(); return true; }
     focus = 'git';
     const row = y - gitPane.y - 1;
     const file = geometry.gitList?.[gitTop + row];
@@ -1151,17 +1198,18 @@ function save(doc, approved) {
   try {
     if (dirty(doc)) {
       saveDocument(doc, approved);
-      if (!isGit) localPaths.add(view.path);
+      if (singleFile) view.mtime = mtimeOf(stampAt(doc.path));
+      else if (!isGit) localPaths.add(view.path);
     }
     conflict = undefined;
     message = `Saved ${view.path}`;
-    void refresh();
+    if (!singleFile) void refresh();
   } catch (error) {
     conflict = error instanceof SaveConflict ? { doc, snapshot: error.snapshot } : undefined;
     message = approved && conflict ? 'Disk changed again' : conflict ? '' : error.message;
   }
 }
-function toggleGitFilter() {
+function toggleChangeFilter() {
   stopWheel();
   filterReads = filterReads ? undefined : new Set();
 }
@@ -1185,20 +1233,14 @@ function applyEditorKey(key, frame) {
   reveal(view.doc);
   return true;
 }
-function mediaKey({ name, text }) {
-  const state = view;
-  if (['+', '=', '-'].includes(text)) { state.zoom = clamp(state.zoom * (text === '-' ? 0.8 : 1.25), 1, 4); void renderMedia(state, state.pdf); return true; }
-  if (state.pdf && ['[', ']'].includes(text)) { state.page = Math.max(1, state.page + (text === ']' ? 1 : -1)); void renderMedia(state); return true; }
-  if (!['up', 'down', 'left', 'right'].includes(name)) return false;
-  if (name === 'up' || name === 'down') state.y = clamp(state.y + (name === 'up' ? -0.15 : 0.15), 0, 1);
-  else state.x = clamp(state.x + (name === 'left' ? -0.15 : 0.15), 0, 1);
-  void renderMedia(state, false);
-  return true;
-}
 function isDiffLine(line) { return line.type === 'add' || line.type === 'del' || line.type === 'context'; }
 function currentSearch() {
   if (!search || view !== search.view) return;
   if (search.doc ? view.doc === search.doc && view.doc.value === search.source : view.content === search.content) return search;
+}
+function visibleSearch() {
+  const state = currentSearch();
+  if (state?.open || prefixMode) return state;
 }
 function matchBackground(state, index) {
   if (state.active <= index && index < state.active + state.scan.length) return '#9b5b28';
@@ -1238,7 +1280,7 @@ function showMatch(state, index) {
   const columns = geometry?.editorColumns ?? 1;
   const { row, col } = layout(doc);
   if (menuVisible()) doc.top = scroll(row, doc.top, (geometry?.body.rows ?? 1) - 1);
-  const width = widthOf(display(state.source.slice(index, index + state.scan.length)));
+  const width = widthOf(display(state.source.slice(index, index + state.scan.length).split('\n', 1)[0]));
   if (width <= columns) doc.left = scroll(col + width - 1, doc.left, columns);
 }
 function runSearch(state, query, direction = 0) {
@@ -1265,7 +1307,14 @@ function runSearch(state, query, direction = 0) {
   };
   batch();
 }
-function startSearch(query = '', open = true, direction = 0) {
+function openFind() {
+  const { doc } = view;
+  if (!doc || doc.cursor === doc.anchor) return startSearch(lastQuery);
+  const start = Math.min(doc.cursor, doc.anchor), end = Math.max(doc.cursor, doc.anchor);
+  const query = Array.from(doc.value.slice(start, end)).slice(0, 1024).join('');
+  startSearch(query, true, 0, start);
+}
+function startSearch(query = '', open = true, direction = 0, origin) {
   stopWheel();
   clearTimeout(search?.timer);
   message = '';
@@ -1291,7 +1340,7 @@ function startSearch(query = '', open = true, direction = 0) {
     }
     ({ offsets, source } = view.searchIndex);
   }
-  search = { view, doc, surface, content, offsets, source, open, saved, cursor: saved.cursor ?? offsets?.[saved.top] ?? 0, editing: view.editing, focus };
+  search = { view, doc, surface, content, offsets, source, open, saved, cursor: origin ?? saved.cursor ?? offsets?.[saved.top] ?? 0, editing: view.editing, focus };
   if (prefixMode && open) togglePrefix();
   runSearch(search, query, direction);
 }
@@ -1354,10 +1403,10 @@ function searchKey(key) {
 function prefixItems() {
   if (conflict) return [];
   const items = [];
-  if (isGit) items.push(['F', 'Filter', 'f', toggleGitFilter, Boolean(filterReads)]);
-  items.push(['M', 'Zoom', 'm', toggleZoom, zoomed]);
+  if (!singleFile) items.push(['F', 'Filter', 'f', toggleChangeFilter, Boolean(filterReads)]);
+  if (!singleFile) items.push(['M', 'Zoom', 'm', toggleZoom, zoomed]);
   if (view.type === 'editor' || view.type === 'diff' && view.patch) {
-    items.push(['/', 'Find', '/', () => startSearch(lastQuery)]);
+    items.push(['/', 'Find', '/', openFind]);
     if (lastQuery) {
       items.push(['N', 'Next match', 'n', () => stepSearch(1)]);
       items.push(['Shift+N', 'Previous match', 'N', () => stepSearch(-1)]);
@@ -1369,9 +1418,6 @@ function prefixItems() {
     if (view.doc.undo.length) items.push(['Z', 'Undo', 'z', frame => applyEditorKey({ name: 'char', base: 'z', ctrl: true }, frame)]);
     if (view.doc.redo.length) items.push(['R', 'Redo', 'r', () => { redo(view.doc); reveal(view.doc); }]);
     items.push(['G', 'Go to line', 'g', () => { prompt = { value: '' }; if (prefixMode) togglePrefix(); }]);
-  } else if (view.type === 'media') {
-    const media = [['+', 'Zoom in', '+'], ['−', 'Zoom out', '-'], ...(view.pdf ? [['[', 'Previous page', '['], [']', 'Next page', ']']] : []), ['←', 'Pan left', 'left'], ['→', 'Pan right', 'right'], ['↑', 'Pan up', 'up'], ['↓', 'Pan down', 'down']];
-    for (const [hint, description, key] of media) items.push([hint, description, key, () => mediaKey({ name: key, text: key })]);
   }
   return items;
 }
@@ -1452,7 +1498,7 @@ function keys(key, frame) {
     }
     if (name === 'left' || name === 'right') { view.left = clamp((view.left ?? 0) + (name === 'left' ? -4 : 4), 0, geometry?.maxLeft ?? 0); return true; }
   }
-  return focus === 'main' && view.type === 'media' && mediaKey(key);
+  return false;
 }
 
 function setCtrlHeld(held) {
@@ -1522,9 +1568,16 @@ if (process.stdin.isTTY) {
     if (bits & 8 && !finding()) superArrow(name, Boolean(bits & 1));
   });
 }
-const graphics = await probeGraphics();
-scanTree();
+let graphics = false;
+if (singleFile) {
+  openFile({ path: basename(target) });
+  focus = 'main';
+  if (view.type === 'editor') view.editing = true;
+} else scanTree();
 app = runApp({ view: draw, keys, mouse: true, heldKeys: true, output: quietOutput(process.stdout) });
+void probeGraphics().then(supported => {
+  if (supported) { graphics = true; app.redraw(); }
+});
 if (process.stdin.isTTY) {
   // runApp tracks modifier events internally but does not redraw on them.
   const reader = createKeyReader(), decoder = new TextDecoder();
@@ -1532,9 +1585,9 @@ if (process.stdin.isTTY) {
     for (const key of reader.read(decoder.decode(chunk, { stream: true }))) {
       if (key.name === 'ctrl') setCtrlHeld(key.event !== 'release');
       else if (key.name === 'blur') {
-        if (rootPinned || geometry?.rootHover) { rootPinned = rootHoverSuppressed = false; app.redraw(); }
-        if (dividerDrag) { cancelDividerDrag(); app.redraw(); }
         app.frame.pointer.x = app.frame.pointer.y = -1;
+        if (rootPinned || geometry?.rootHover || geometry?.viewerHover) { rootPinned = rootHoverSuppressed = false; app.redraw(); }
+        if (dividerDrag) { cancelDividerDrag(); app.redraw(); }
         setTextPointer(false);
         setCtrlHeld(false);
       }
@@ -1552,16 +1605,15 @@ if (process.stdout.isTTY) {
     process.stdout.write('\x1b[0 q\x1b]112\x1b\\');
   });
 }
-const dotGit = join(root, '.git');
-const metadata = statSync(dotGit, { throwIfNoEntry: false });
-if (metadata?.isDirectory()) {
-  isGit = true;
-  watchGit(dotGit);
-  void refresh();
-} else if (metadata?.isFile()) {
-  const location = readFileSync(dotGit, 'utf8').match(/^gitdir: (.+)/m)?.[1]?.trim();
-  if (location) { isGit = true; watchGit(resolve(root, location)); }
-  void refresh();
-} else {
+if (!singleFile) {
+  const dotGit = join(root, '.git');
+  const metadata = statSync(dotGit, { throwIfNoEntry: false });
+  if (metadata?.isDirectory()) {
+    isGit = true;
+    watchGit(dotGit);
+  } else if (metadata?.isFile()) {
+    const location = readFileSync(dotGit, 'utf8').match(/^gitdir: (.+)/m)?.[1]?.trim();
+    if (location) { isGit = true; watchGit(resolve(root, location)); }
+  }
   void refresh();
 }

@@ -15,8 +15,10 @@ export function readDocument(path) {
   const bytes = readFileSync(path);
   const eol = bytes.includes(Buffer.from('\r\n')) ? '\r\n' : '\n';
   const bom = bytes.subarray(0, 3).equals(Buffer.from([239, 187, 191]));
-  const value = new TextDecoder('utf-8', { fatal: true }).decode(bytes).replaceAll('\r\n', '\n');
-  if (value.includes('\0')) throw Error('Binary file.');
+  let value;
+  try { value = new TextDecoder('utf-8', { fatal: true }).decode(bytes).replaceAll('\r\n', '\n'); }
+  catch { throw Error('Not a UTF-8 text file.'); }
+  if (value.includes('\0') || value.startsWith('%PDF-')) throw Error('Not a UTF-8 text file.');
   return { path, eol, bom, mode: stat.mode & 0o777, hash: digest(bytes), original: value, value, cursor: 0, anchor: 0, undo: [], redo: [], top: 0, left: 0, conflict: false };
 }
 
@@ -91,8 +93,34 @@ export function layout(doc) {
   return { lines, offsets, widest, row: low, col: widthOf(display(lines[low].slice(0, cursor - offsets[low]))) };
 }
 
+// Sparse grapheme boundaries for seeking into long, horizontally scrolled lines.
+const cellIndexes = new Map();
+export function seekCell(line, col) {
+  if (line.length < 1024 || col < 256) return [0, 0];
+  let points = cellIndexes.get(line);
+  if (!points) {
+    if (cellIndexes.size === 8) cellIndexes.delete(cellIndexes.keys().next().value);
+    cellIndexes.set(line, points = [[0, 0]]);
+  }
+  let [index, width] = points.at(-1);
+  while (width < col && index < line.length) {
+    const next = nextCluster(line, index);
+    width += widthOf(display(line.slice(index, next)));
+    index = next;
+    if (width - points.at(-1)[1] >= 128 || index === line.length) points.push([index, width]);
+  }
+  let low = 0, high = points.length - 1;
+  while (low < high) {
+    const mid = (low + high + 1) >>> 1;
+    if (points[mid][1] <= col) low = mid;
+    else high = mid - 1;
+  }
+  return points[low];
+}
+
 export function indexAt(line, col) {
-  let i = 0, width = 0;
+  if (/^[\x20-\x7e]*$/.test(line)) return Math.max(0, Math.min(line.length, Math.round(col)));
+  let [i, width] = seekCell(line, col);
   while (i < line.length && width < col) {
     const next = nextCluster(line, i);
     const cells = widthOf(display(line.slice(i, next)));

@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { lstatSync, readdirSync, statSync } from 'node:fs';
-import { isAbsolute, join, relative, sep } from 'node:path';
+import { basename, isAbsolute, join, relative, sep } from 'node:path';
 
 export const exec = promisify(execFile);
 const excluded = new Set(['.git', 'node_modules', '.npm-cache', '.runtime', '.ull.mjs']);
@@ -24,8 +24,11 @@ export function tree(root, expanded, dir = '', depth = 0) {
     });
 }
 
+function isTemporary(name) { return /^\.ull-.*\.tmp$/.test(name); }
+
 export function scanProject(root, scope = '') {
   const files = new Map(), directories = new Set(), queue = [scope];
+  if (isTemporary(basename(scope))) return { files, directories };
   while (queue.length) {
     const path = queue.pop(), absolute = join(root, path);
     let stat;
@@ -38,7 +41,7 @@ export function scanProject(root, scope = '') {
       try { children = readdirSync(absolute, { withFileTypes: true }); }
       catch (error) { if (error.code === 'ENOENT' || error.code === 'ENOTDIR') continue; throw error; }
       for (const child of children) {
-        if ((child.isDirectory() || child.isFile()) && !excluded.has(child.name) && !/^\.ull-.*\.tmp$/.test(child.name)) queue.push(join(path, child.name));
+        if ((child.isDirectory() || child.isFile()) && !excluded.has(child.name) && !isTemporary(child.name)) queue.push(join(path, child.name));
       }
     } else if (stat.isFile()) {
       files.set(path, { stamp: `${stat.ino}:${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}`, time: Math.max(stat.mtimeMs, stat.ctimeMs) });
@@ -97,12 +100,12 @@ function noFilterCommands(root) {
   }
   return readOptions.get(root);
 }
-export async function git(root, args) {
+export async function git(root, args, signal) {
   const overrides = args[0] === 'status' || args[0] === 'diff' ? await noFilterCommands(root) : [];
-  return (await exec('git', [...gitBase, ...overrides, ...args], { cwd: root, env: gitEnv, maxBuffer: 2 << 20 })).stdout;
+  return (await exec('git', [...gitBase, ...overrides, ...args], { cwd: root, env: gitEnv, maxBuffer: 2 << 20, signal })).stdout;
 }
 
-export async function diff(root, row) {
+export async function diff(root, row, signal) {
   if (row.kind === 'new') return 'Untracked file — open it from the project tree to edit.';
-  return (await git(root, ['diff', '--no-ext-diff', '--no-textconv', '--no-color', ...(row.kind === 'staged' ? ['--cached'] : row.kind === 'conflict' ? ['--ours'] : []), '--', ...(row.original ? [row.original] : []), row.path])) || 'No changes in this view.';
+  return (await git(root, ['diff', '--no-ext-diff', '--no-textconv', '--no-color', ...(row.kind === 'staged' ? ['--cached'] : row.kind === 'conflict' ? ['--ours'] : []), '--', ...(row.original ? [row.original] : []), row.path], signal)) || 'No changes in this view.';
 }
