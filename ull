@@ -53,7 +53,7 @@ case "$command" in
     install=$HOME/.local/share/ull
     bin=$HOME/.local/bin/ull
     [ ! -L "$install" ] && [ -f "$install/.ull-install" ] && [ -L "$bin" ] ||
-      fail 'not a managed installation; use the method you installed Ull with'
+      fail 'not a managed installation; use the method you installed ull with'
     managed=$(CDPATH= cd -P "$install" && pwd -P)
     version=${home##*/}
     [ "${home%/*}" = "$managed" ] && [ "$version" != . ] &&
@@ -62,7 +62,7 @@ case "$command" in
     if [ "$command" = uninstall ]; then
       rm "$bin"
       rm -rf "$install"
-      printf '%s\n' 'Ull uninstalled.'
+      printf '%s\n' 'ull uninstalled.'
     else
       script=$(mktemp "${TMPDIR:-/tmp}/ull-install.XXXXXXXX")
       trap 'rm -f "$script"' EXIT

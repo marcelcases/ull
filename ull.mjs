@@ -481,7 +481,7 @@ function draw(frame) {
     cancelDividerDrag();
     scheduleAge(undefined);
     setTextPointer(false);
-    text(frame, 0, 0, 'Ull · resize pane');
+    text(frame, 0, 0, 'ull · resize pane');
     return;
   }
   const top = 1, end = h, left = 1, right = w - 1;

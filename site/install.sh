@@ -26,15 +26,15 @@ if [ -L "$install" ] || { [ -e "$install" ] && [ ! -f "$install/.ull-install" ];
   fail "$install already exists and is not a managed installation"
 fi
 if [ -e "$link" ] || [ -L "$link" ]; then
-  [ -f "$install/.ull-install" ] && [ -L "$link" ] || fail "$link already exists and is not managed by Ull"
+  [ -f "$install/.ull-install" ] && [ -L "$link" ] || fail "$link already exists and is not managed by ull"
   target=$(readlink "$link")
   case "$target" in
     "$install"/v*/ull) ;;
-    *) fail "$link already exists and is not managed by Ull" ;;
+    *) fail "$link already exists and is not managed by ull" ;;
   esac
   target_version=${target#"$install"/}
   target_version=${target_version%/ull}
-  printf '%s\n' "$target_version" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || fail "$link already exists and is not managed by Ull"
+  printf '%s\n' "$target_version" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || fail "$link already exists and is not managed by ull"
 fi
 
 version=$(fetch "$repo/latest/download/VERSION") || fail 'could not check the latest release'
@@ -42,7 +42,7 @@ printf '%s\n' "$version" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || fail 'invalid
 case "$version" in *[!v.0-9]*) fail 'invalid release version' ;; esac
 release=$install/$version
 if [ "${target-}" = "$release/ull" ] && [ -x "$release/ull" ]; then
-  printf 'Ull %s is already installed.\n' "$version"
+  printf 'ull %s is already installed.\n' "$version"
 else
   mkdir -p "$bin" "${install%/*}"
   work=$(mktemp -d "${install%/*}/.ull.XXXXXXXX")
@@ -53,7 +53,7 @@ else
   if [ ! -e "$release" ]; then
     asset=ull-$version-$platform.tar.gz
     source=$repo/download/$version
-    fetch "$source/$asset" -o "$work/$asset" || fail 'could not download Ull'
+    fetch "$source/$asset" -o "$work/$asset" || fail 'could not download ull'
     expected=$(fetch "$source/$asset.sha256" | awk 'NR == 1 { print $1 }')
     printf '%s\n' "$expected" | grep -Eq '^[0-9a-f]{64}$' || fail 'invalid release checksum'
     if command -v sha256sum >/dev/null 2>&1; then
@@ -76,13 +76,13 @@ else
   link_work=$(mktemp -d "$bin/.ull.XXXXXXXX")
   ln -s "$release/ull" "$link_work/ull"
   mv -f "$link_work/ull" "$link"
-  printf 'Installed Ull %s at %s\n' "$version" "$link"
+  printf 'Installed ull %s at %s\n' "$version" "$link"
 fi
 
 add_path() {
   file=$1
-  marker='# Ull: add user binaries to PATH'
-  if ! grep -Fxq "$marker" "$file" 2>/dev/null; then
+  marker='# ull: add user binaries to PATH'
+  if ! grep -Fixq "$marker" "$file" 2>/dev/null; then
     printf '\n%s\n%s\n' "$marker" "$2" >> "$file"
   fi
 }

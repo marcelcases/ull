@@ -310,7 +310,7 @@ test('non-Git projects list nested changes and remove deleted files', t => {
   assert.deepEqual(local.list(), []);
 });
 
-test('non-Git change scans report Vim swaps but ignore Ull save temporaries', t => {
+test('non-Git change scans report Vim swaps but ignore ull save temporaries', t => {
   const root = fixture(t), local = createLocalChanges();
   local.update(scanProject(root));
   const swap = '.notes.md.swp', temp = '.ull-save.tmp';
@@ -450,7 +450,7 @@ test('launcher defaults to the current directory', t => {
   }
 });
 
-test('managed launcher updates through the installer and uninstalls only Ull', t => {
+test('managed launcher updates through the installer and uninstalls only ull', t => {
   const root = fixture(t), install = join(root, '.local/share/ull');
   const release = join(install, 'v0.1.0'), bin = join(root, '.local/bin');
   mkdirSync(release, { recursive: true });

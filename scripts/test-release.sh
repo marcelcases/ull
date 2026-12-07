@@ -38,7 +38,7 @@ sh site/install.sh --no-modify-path
 [ "$(readlink "$launcher")" = "$HOME/.local/share/ull/$version/ull" ]
 "$launcher" --help >/dev/null
 "$launcher" --update
-[ "$(grep -c 'Ull: add user binaries to PATH' "$HOME/.bashrc")" = 1 ]
+[ "$(grep -c 'ull: add user binaries to PATH' "$HOME/.bashrc")" = 1 ]
 
 next=v999.0.0
 if [ "$next" = "$version" ]; then next=v999.0.1; fi
@@ -51,6 +51,6 @@ if "$launcher" -u; then echo 'An invalid checksum was accepted' >&2; exit 1; fi
 shasum -a 256 "$archive" > "$work/$next_base.sha256"
 "$launcher" -u
 [ "$(readlink "$launcher")" = "$HOME/.local/share/ull/$next/ull" ]
-[ "$(grep -c 'Ull: add user binaries to PATH' "$HOME/.bashrc")" = 1 ]
+[ "$(grep -c 'ull: add user binaries to PATH' "$HOME/.bashrc")" = 1 ]
 "$launcher" uninstall
 [ ! -e "$launcher" ] && [ ! -e "$HOME/.local/share/ull" ]

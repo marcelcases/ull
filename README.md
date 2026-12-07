@@ -1,9 +1,9 @@
-# Ull
+# ull
 
 A mouse-first terminal companion for the agentic era. Open it beside your coding agent to see what changed, review the work, and step in when needed. No agent integration or configuration required.
 
 - **See changes live.** Follow Git diffs or filesystem changes, even in projects without Git.
-- **Review and edit in place.** Jump from a diff into the working file and make a fix without leaving Ull.
+- **Review and edit in place.** Jump from a diff into the working file and make a fix without leaving ull.
 - **Find what matters.** Search files and diffs, or jump straight to the next unread change.
 
 ## Install
