@@ -86,11 +86,19 @@ function nextUnreadEntry(entries, current, unread) {
 }
 
 export function createLocalChanges(onChange) {
-  const files = new Map(), directories = new Set(), recent = new Map();
-  let started = false, ordered;
+  let files = new Map(), directories = new Set(), started = false, ordered;
+  const recent = new Map();
   return {
     update(scan, scope = '') {
+      if (!started && !scope) {
+        files = scan.files;
+        directories = scan.directories;
+        started = true;
+        return false;
+      }
       let changed = false;
+      const skipped = [...(scan.skipped ?? [])];
+      const inspected = path => !skipped.some(parent => !parent || path === parent || path.startsWith(`${parent}/`));
       const remove = path => {
         files.delete(path);
         if (recent.delete(path)) changed = true;
@@ -98,9 +106,9 @@ export function createLocalChanges(onChange) {
       const subtree = !scope || directories.has(scope);
       if (subtree) {
         const inside = path => !scope || path === scope || path.startsWith(`${scope}/`);
-        for (const path of directories) if (inside(path)) directories.delete(path);
-        for (const path of files.keys()) if (inside(path) && !scan.files.has(path)) remove(path);
-      } else if (!scan.files.has(scope)) remove(scope);
+        for (const path of directories) if (inside(path) && inspected(path)) directories.delete(path);
+        for (const path of files.keys()) if (inside(path) && !scan.files.has(path) && inspected(path)) remove(path);
+      } else if (!scan.files.has(scope) && inspected(scope)) remove(scope);
       for (const path of scan.directories) directories.add(path);
       for (const [path, entry] of scan.files) {
         const before = files.get(path);
@@ -115,7 +123,7 @@ export function createLocalChanges(onChange) {
       if (changed) ordered = undefined;
       return changed;
     },
-    directories,
+    get directories() { return directories; },
     stamp(path) { return files.get(path)?.stamp; },
     list() { return ordered ??= [...recent.values()].sort((a, b) => b.time - a.time || a.path.localeCompare(b.path)); },
     next(current) { return nextUnreadEntry(this.list(), current, entry => entry.unread); },

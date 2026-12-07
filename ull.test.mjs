@@ -280,48 +280,77 @@ test('project root labels abbreviate only paths inside the home directory', () =
   assert.equal(projectPathLabel('/srv/demo', '/home/user'), '/srv/demo');
 });
 
-test('non-Git projects list nested changes and remove deleted files', t => {
+test('non-Git projects list nested changes and remove deleted files', async t => {
   const root = fixture(t), local = createLocalChanges();
   mkdirSync(join(root, 'closed/nested'), { recursive: true });
   const path = 'closed/nested/a.txt';
   writeFileSync(join(root, path), 'before');
-  local.update(scanProject(root));
+  local.update(await scanProject(root));
   assert.deepEqual(local.list(), []);
   writeFileSync(join(root, path), 'modified content');
-  local.update(scanProject(root, path), path);
+  local.update(await scanProject(root, path), path);
   assert.deepEqual(local.list().map(({ time, ...entry }) => entry), [{ path, unread: true }]);
   const read = local.list()[0];
   assert.equal(local.acknowledge(read), true);
   assert.equal(local.list()[0], read);
   assert.equal(read.unread, false);
   writeFileSync(join(root, path), 'changed again');
-  local.update(scanProject(root, path), path);
+  local.update(await scanProject(root, path), path);
   assert.equal(local.list()[0].unread, true);
   assert.equal(local.acknowledge(read), false);
   const added = 'closed/nested/b.txt';
   writeFileSync(join(root, added), 'new');
-  local.update(scanProject(root), '');
+  local.update(await scanProject(root), '');
   assert.deepEqual(local.list().map(({ path }) => path).sort(), [path, added]);
   const created = local.list().find(entry => entry.path === added);
   assert.ok(created.unread);
   assert.equal(local.acknowledge(created), true);
   rmSync(join(root, 'closed'), { recursive: true });
-  local.update(scanProject(root, 'closed'), 'closed');
+  local.update(await scanProject(root, 'closed'), 'closed');
   assert.deepEqual(local.list(), []);
 });
 
-test('non-Git change scans report Vim swaps but ignore ull save temporaries', t => {
+test('non-Git change scans report Vim swaps but ignore ull save temporaries', async t => {
   const root = fixture(t), local = createLocalChanges();
-  local.update(scanProject(root));
+  local.update(await scanProject(root));
   const swap = '.notes.md.swp', temp = '.ull-save.tmp';
   writeFileSync(join(root, swap), 'swap');
   writeFileSync(join(root, temp), 'temporary');
-  assert.equal(local.update(scanProject(root, swap), swap), true);
-  assert.equal(local.update(scanProject(root, temp), temp), false);
-  assert.equal(local.update(scanProject(root)), false);
+  assert.equal(local.update(await scanProject(root, swap), swap), true);
+  assert.equal(local.update(await scanProject(root, temp), temp), false);
+  assert.equal(local.update(await scanProject(root)), false);
   assert.deepEqual(local.list().map(entry => entry.path), [swap]);
   rmSync(join(root, swap));
-  assert.equal(local.update(scanProject(root, swap), swap), true);
+  assert.equal(local.update(await scanProject(root, swap), swap), true);
+  assert.deepEqual(local.list(), []);
+});
+
+test('project scan yields and prioritizes folders expanded during the scan', async t => {
+  const root = fixture(t), expanded = new Set();
+  mkdirSync(join(root, 'a')); mkdirSync(join(root, 'z'));
+  writeFileSync(join(root, 'a', 'closed.txt'), 'closed');
+  writeFileSync(join(root, 'z', 'open.txt'), 'open');
+  for (let i = 0; i < 160; i++) writeFileSync(join(root, `${i}.txt`), 'root');
+  let batches = 0;
+  const scanning = scanProject(root, '', { expanded, onBatch(scan) {
+    if (++batches === 1) assert.ok(scan.files.size < 160);
+  } });
+  expanded.add('z');
+  const scan = await scanning;
+  assert.ok(batches > 0);
+  assert.deepEqual([...scan.directories], ['', 'z', 'a']);
+  assert.equal(scan.files.size, 162);
+});
+
+test('a temporarily inaccessible subtree keeps its known changes', () => {
+  const local = createLocalChanges(), path = 'folder/notes.txt';
+  const dir = new Set(['', 'folder']);
+  local.update({ files: new Map([[path, { stamp: 'before' }]]), directories: dir });
+  local.update({ files: new Map([[path, { stamp: 'after', time: 1 }]]), directories: new Set(dir) });
+  local.update({ files: new Map(), directories: new Set(['']), skipped: new Set(['folder']) });
+  assert.equal(local.list()[0].path, path);
+  assert.equal(local.stamp(path), 'after');
+  local.update({ files: new Map(), directories: new Set(['']) });
   assert.deepEqual(local.list(), []);
 });
 

@@ -4,9 +4,10 @@ import { createImage, drawImage } from 'tui';
 export function probeGraphics(input = process.stdin, output = process.stdout) {
   if (!input.isTTY || !output.isTTY || process.env.TMUX || process.env.STY) return Promise.resolve(false);
   return new Promise(resolve => {
-    let buffer = '';
+    let buffer = '', fallback;
     function done(supported) {
       clearTimeout(timer);
+      clearImmediate(fallback);
       input.off('data', read);
       resolve(supported);
     }
@@ -15,7 +16,8 @@ export function probeGraphics(input = process.stdin, output = process.stdout) {
       if (/\x1b_Gi=74163;OK\x1b\\/.test(buffer)) done(true);
       else if (/\x1b_Gi=74163;[^\x1b]+\x1b\\/.test(buffer)) done(false);
     }
-    const timer = setTimeout(() => done(false), 200).unref();
+    // A synchronous scan can leave both the timer and the terminal reply ready.
+    const timer = setTimeout(() => { fallback = setImmediate(() => done(false)); }, 200).unref();
     input.on('data', read);
     output.write('\x1b_Gi=74163,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\');
   });

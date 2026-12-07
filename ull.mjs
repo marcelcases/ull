@@ -152,18 +152,27 @@ function watchGit(path) {
     gitWatch.on('error', () => gitWatch.close());
   } catch { /* The fallback scan remains active. */ }
 }
-function scanLocalChanges(full) {
+function addLocalWatches(directories) {
+  const previous = watched.size;
+  for (const path of directories) {
+    if (watched.size >= 128) break;
+    if (path) watched.add(path);
+  }
+  if (watched.size !== previous) watchFolders();
+}
+async function scanLocalChanges(full) {
   const scopes = !localBaseline || full || localPaths.has('') ? [''] : [...localPaths];
   localPaths.clear();
   if (!scopes.length) return false;
   let changed = false;
-  for (const scope of scopes) changed = localChanges.update(scanProject(root, scope), scope) || changed;
-  localBaseline = true;
-  watched.clear();
-  for (const path of localChanges.directories) {
-    if (path) watched.add(path);
-    if (watched.size >= 128) break;
+  const onBatch = localBaseline ? undefined : scan => addLocalWatches(scan.directories);
+  for (const scope of scopes) {
+    const scan = await scanProject(root, scope, { expanded, onBatch });
+    changed = localChanges.update(scan, scope) || changed;
   }
+  localBaseline = true;
+  for (const path of watched) if (!localChanges.directories.has(path)) watched.delete(path);
+  addLocalWatches(localChanges.directories);
   watchFolders();
   return changed;
 }
@@ -220,13 +229,13 @@ async function refresh(full = false) {
           diffJob?.abort(); openID++; view = { ...view, type: 'diff-cleared', patch: null, content: [{ type: 'meta', text: 'This change is no longer present.' }], top: 0 }; redraw = true;
         }
       }
-    } else redraw = scanLocalChanges(full) || redraw;
+    } else redraw = await scanLocalChanges(full) || redraw;
     if (view.path && view.type !== 'diff' && view.type !== 'diff-cleared') {
       const { path } = view;
       track(path);
       const stamp = next.get(path);
       view.mtime = mtimeOf(stamp);
-      if (view.type === 'editor' && !first && stamps.get(path) !== stamp) {
+      if (view.type === 'editor' && stamps.get(path) !== stamp) {
         view.doc = syncDocument(view.doc);
         docs.set(path, view.doc);
       }
@@ -586,7 +595,7 @@ function draw(frame) {
       row(gitY + 1 + i, file, prefix, fromGit && view.path === file.path, C.warm, true);
     });
     if (!gitList.length) {
-      const hint = filterReads ? 'No unread files' : isGit ? 'Working tree clean' : 'No changes yet';
+      const hint = !isGit && !localBaseline ? 'Scanning…' : filterReads ? 'No unread files' : isGit ? 'Working tree clean' : 'No changes yet';
       label(left + 1, gitY + 1, hint, C.muted, false, clip, C.canvas);
     }
   }

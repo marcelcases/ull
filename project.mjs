@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { lstatSync, readdirSync, statSync } from 'node:fs';
 import { basename, isAbsolute, join, relative, sep } from 'node:path';
+import { setImmediate } from 'node:timers/promises';
 
 export const exec = promisify(execFile);
 const excluded = new Set(['.git', 'node_modules', '.npm-cache', '.runtime', '.ull.mjs']);
@@ -26,28 +27,53 @@ export function tree(root, expanded, dir = '', depth = 0) {
 
 function isTemporary(name) { return /^\.ull-.*\.tmp$/.test(name); }
 
-export function scanProject(root, scope = '') {
-  const files = new Map(), directories = new Set(), queue = [scope];
-  if (isTemporary(basename(scope))) return { files, directories };
-  while (queue.length) {
-    const path = queue.pop(), absolute = join(root, path);
-    let stat;
-    try { stat = (path ? lstatSync : statSync)(absolute, { throwIfNoEntry: false }); }
-    catch (error) { if (error.code === 'ENOTDIR') continue; throw error; }
-    if (!stat) continue;
-    if (stat.isDirectory()) {
-      directories.add(path);
-      let children;
-      try { children = readdirSync(absolute, { withFileTypes: true }); }
-      catch (error) { if (error.code === 'ENOENT' || error.code === 'ENOTDIR') continue; throw error; }
-      for (const child of children) {
-        if ((child.isDirectory() || child.isFile()) && !excluded.has(child.name) && !isTemporary(child.name)) queue.push(join(path, child.name));
-      }
-    } else if (stat.isFile()) {
-      files.set(path, { stamp: `${stat.ino}:${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}`, time: Math.max(stat.mtimeMs, stat.ctimeMs) });
+function* scanEntries(root, scope, expanded, scan) {
+  if (isTemporary(basename(scope))) return;
+  const folders = new Set([scope]);
+  const attempt = (path, read) => {
+    try { return read(); }
+    catch (error) {
+      if (error.code === 'EACCES' || error.code === 'EPERM') scan.skipped.add(path);
+      else if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
     }
+  };
+  const statAt = path => attempt(path, () => (path ? lstatSync : statSync)(join(root, path), { throwIfNoEntry: false }));
+  const record = (path, stat) => {
+    if (stat?.isFile()) scan.files.set(path, {
+      stamp: `${stat.ino}:${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}`, time: Math.max(stat.mtimeMs, stat.ctimeMs),
+    });
+  };
+  while (folders.size) {
+    let path = folders.values().next().value;
+    for (const open of expanded) if (folders.has(open)) { path = open; break; }
+    folders.delete(path);
+    const stat = statAt(path);
+    if (stat?.isDirectory()) {
+      const children = attempt(path, () => readdirSync(join(root, path), { withFileTypes: true }));
+      if (children) scan.directories.add(path);
+      for (const child of children ?? []) {
+        if (excluded.has(child.name) || isTemporary(child.name)) continue;
+        const name = join(path, child.name);
+        if (child.isDirectory()) folders.add(name);
+        else if (child.isFile()) record(name, statAt(name));
+        yield;
+      }
+    } else record(path, stat);
+    yield;
   }
-  return { files, directories };
+}
+
+export async function scanProject(root, scope = '', { expanded = [], onBatch } = {}) {
+  const scan = { files: new Map(), directories: new Set(), skipped: new Set() };
+  let steps = 0, deadline = performance.now() + 6;
+  for (const _ of scanEntries(root, scope, expanded, scan)) {
+    if (++steps < 128 && performance.now() < deadline) continue;
+    onBatch?.(scan);
+    await setImmediate();
+    steps = 0;
+    deadline = performance.now() + 6;
+  }
+  return scan;
 }
 
 const unmerged = new Set(['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU']);
