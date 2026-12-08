@@ -50,7 +50,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
@@ -64,4 +63,6 @@ jobs:
           VERSION: ${{ github.ref_name }}
         run: |
           printf '%s\n' "$VERSION" > dist/VERSION
-          gh release create "$VERSION" --verify-tag --title "ull $VERSION" --notes-from-tag --latest dist/*
+          notes=$(awk -v heading="## $VERSION" '$0 == heading { section=1; next } /^## / { section=0 } section && /^- /' CHANGELOG.md)
+          test -n "$notes"
+          gh release create "$VERSION" --verify-tag --title "ull $VERSION" --notes "$notes" --latest dist/*
