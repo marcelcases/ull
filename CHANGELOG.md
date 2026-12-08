@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.1.6
+## v0.1.7
 
 - Create files, move entries by dragging, and confirm permanent deletion with a second `D`.
 - Keep column previews read-only; double-click or press `Space` to open the editor.
