@@ -70,7 +70,7 @@ else
   cleanup() { clear_progress; rm -rf "$work"; if [ -n "$link_work" ]; then rm -rf "$link_work"; fi; }
   trap cleanup EXIT
   if [ ! -e "$release" ]; then
-    progress "downloading $version…"
+    progress "downloading ${version}…"
     asset=ull-$version-$platform.tar.gz
     source=$repo/download/$version
     fetch "$source/$asset" -o "$work/$asset" || fail 'could not download ull'
