@@ -4,7 +4,7 @@ const commandText = document.querySelector('#typed-command');
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
 const poster = frame.getAttribute('src');
 const demoKey = document.querySelector('#demo-key');
-const shots = [['tree', 900], ['expanded', 950], ['project', 1800], ['changes', 2000], ['diff', 3500], ['jump', 850], ['edit', 1400], ['prefix', 2700, 'Ctrl+B'], ['find', 2300, '/']];
+const shots = [['tree', 900], ['expanded', 950], ['project', 1800], ['changes', 2000], ['diff', 3500], ['jump', 850], ['edit', 1400], ['prefix', 2700, 'Ctrl+B'], ['find', 2300, '/'], ['columns', 2600, 'P']];
 const wait = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
 let cancelled = false;
 

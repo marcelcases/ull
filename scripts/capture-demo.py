@@ -167,7 +167,7 @@ with tempfile.TemporaryDirectory() as tmp:
     (project / 'tests/test_forecast.py').write_text('from src.forecast import forecast\n')
     target = project / 'src/forecast.py'
     target.write_text('from urllib.error import URLError\n\n\nclass ForecastUnavailable(Exception):\n    pass\n\n\ndef forecast(client, location):\n    response = client.get(location)\n    return response.json()["forecast"]\n\n\ndef daily(client, location):\n    return forecast(client, location)["days"]\n')
-    subprocess.run(['git', 'init', '-q', project], check=True)
+    subprocess.run(['git', 'init', '-q', '-b', 'main', project], check=True)
     subprocess.run(['git', '-C', project, '-c', 'user.name=Demo', '-c', 'user.email=demo@example.invalid', 'add', '.'], check=True)
     subprocess.run(['git', '-C', project, '-c', 'user.name=Demo', '-c', 'user.email=demo@example.invalid', '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'Initial forecast client'], check=True)
     screen = Screen(104, 21)
@@ -243,6 +243,11 @@ with tempfile.TemporaryDirectory() as tmp:
         read(.45)
         assert any('Find: timeout' in line for line in rows())
         capture('find')
+
+        os.write(master, b'\rp')  # Accept Find, then toggle Columns in Prefix.
+        read(.45)
+        assert any('Space' in line and 'Rename' in line for line in rows())
+        capture('columns')
     finally:
         viewer.terminate()
         viewer.wait(timeout=2)

@@ -2,11 +2,12 @@
 
 ![ull in a macOS-style terminal with the Prefix menu open](docs/prefix.png)
 
-A mouse-first terminal companion for the agentic era. Open it beside your coding agent to see what changed, review the work, and step in when needed. No agent integration or configuration required.
+ull is a mouse-first terminal text editor for following coding-agent changes. Browse the project, review what changed, and edit files without leaving the terminal. No agent integration or configuration required.
 
-- **See changes live.** Follow Git diffs or filesystem changes, even in projects without Git.
+- **See changes live.** Follow Git diffs and the current branch, or track filesystem changes without Git.
 - **Review and edit in place.** Jump from a diff into the working file and make a fix without leaving ull.
-- **Find what matters.** Search files and diffs, or jump straight to the next unread change.
+- **Find what matters.** Search syntax-highlighted files and diffs, or jump to the next unread change.
+- **Browse in columns.** Navigate nested folders with a live preview and resize columns by dragging their dividers.
 
 ## Install
 
@@ -22,8 +23,8 @@ macOS Apple Silicon and glibc-based Linux (x86-64 or ARM64). No `sudo`, Node.js,
 - `ull ~/my-project` opens the specified directory in project mode.
 - `ull ~/my-project/README.md` opens a single file without the project or Changes panels. Edit text and press `Ctrl+S` to save.
 
-Use `ull --update` (`-u`) to update or `ull remove` (`-r`) to remove ull. Neither command touches source checkouts.
+Use `ull --version` (`-v`) to check the installed version, `ull --update` (`-u`) to update, or `ull remove` (`-r`) to remove ull. Update and removal do not touch source checkouts.
 
-Click to explore. Press `Ctrl+B` to see the available shortcuts.
+Press `Ctrl+B` for shortcuts. Use the columns button in Project or `Ctrl+B`, then `P` to toggle column browsing. Select a file to preview it and press `Space` to open it in the normal layout. Press `Enter` to rename a selected file or folder in Project or Columns. Drag the column dividers to resize. In Git projects, Changes shows the current branch.
 
 [Build from source and release](RELEASING.md) · [MIT License](LICENSE)

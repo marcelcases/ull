@@ -37,6 +37,8 @@ installed=$(sh site/install.sh </dev/null)
 printf '%s\n' "$installed" | grep -Fx "ull  installed $version"
 [ "$(readlink "$launcher")" = "$HOME/.local/share/ull/$version/ull" ]
 "$launcher" --help >/dev/null
+[ "$("$launcher" --version)" = "ull $version" ]
+[ "$("$launcher" -v)" = "ull $version" ]
 [ "$("$launcher" --update </dev/null)" = "ull  up to date · $version" ]
 [ "$(grep -c 'ull: add user binaries to PATH' "$HOME/.bashrc")" = 1 ]
 

@@ -2,7 +2,7 @@
 set -eu
 
 usage() {
-  printf '%s\n' 'Usage: ull [directory|file] | --help | --update | remove'
+  printf '%s\n' 'Usage: ull [directory|file] | --help | --version | --update | remove'
 }
 
 fail() {
@@ -30,6 +30,7 @@ case "$command" in
       '  ull               Open the current project' \
       '  ull FILE          Open a text file' \
       '  -h, --help        Show help' \
+      '  -v, --version     Show version' \
       '  -u, --update      Get the latest version' \
       '  -r, remove        Remove ull'
     exit 0
@@ -49,6 +50,12 @@ done
 home=$(CDPATH= cd -P "${launcher%/*}" && pwd -P)
 
 case "$command" in
+  -v|--version)
+    version=dev
+    if [ -f "$home/VERSION" ]; then IFS= read -r version < "$home/VERSION"; fi
+    printf 'ull %s\n' "$version"
+    exit 0
+    ;;
   -u|--update|-r|remove)
     install=$HOME/.local/share/ull
     bin=$HOME/.local/bin/ull

@@ -94,6 +94,23 @@ export function drawZoomIcon(frame, x, y, zoomed, bg, fg) {
   drawImage(frame, { x, y, columns: 2, rows: 1 }, cache.get(key));
 }
 
+export function drawColumnsIcon(frame, x, y, bg, fg) {
+  const key = `columns:${bg}:${fg}`;
+  if (!cache.has(key)) {
+    const width = 24, height = cellHeight;
+    const rgba = color => [...color.slice(1).match(/../g).map(value => parseInt(value, 16)), 255];
+    const base = rgba(bg), ink = rgba(fg), pixels = new Uint8Array(width * height * 4);
+    for (let row = 0; row < height; row++) {
+      for (let col = 0; col < width; col++) {
+        const bar = row >= 5 && row < height - 5 && col >= 4 && col < 21 && (col - 4) % 6 < 5;
+        pixels.set(bar ? ink : base, (row * width + col) * 4);
+      }
+    }
+    cache.set(key, createImage(pixels, width, height));
+  }
+  drawImage(frame, { x, y, columns: 2, rows: 1 }, cache.get(key));
+}
+
 export function drawFolderChevron(frame, x, y, expanded, bg, fg) {
   const key = `folder-chevron:${expanded}:${bg}:${fg}`;
   if (!cache.has(key)) {

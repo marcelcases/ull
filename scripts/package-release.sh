@@ -14,6 +14,7 @@ trap 'rm -rf "$stage"' EXIT
 trap 'exit 1' HUP INT TERM
 mkdir -p "$out" "$stage/node_modules/.bin" "$stage/licenses"
 cp ull .ull.mjs "$stage/"
+printf '%s\n' "$version" > "$stage/VERSION"
 cp -L "$node" "$stage/node_modules/.bin/node"
 cp -R node_modules/highlight.js "$stage/node_modules/"
 cp LICENSE "$stage/"

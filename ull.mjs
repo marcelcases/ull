@@ -1,33 +1,48 @@
 #!/usr/bin/env node
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { homedir } from 'node:os';
-import { watch, statSync, readFileSync } from 'node:fs';
+import { watch, statSync, readFileSync, lstatSync, linkSync, unlinkSync, mkdirSync, renameSync, rmdirSync } from 'node:fs';
 import { runApp, paint, text, truncate, widthOf, clusterAt, clusterEnd, createKeyReader } from 'tui';
 import { tree, scanProject, git, diff, parseStatus, gitStatusLabel, gitStatusColors, projectPathLabel } from './project.mjs';
 import { clean, display, readDocument, syncDocument, saveDocument, SaveConflict, layout, indexAt, seekCell, edit, redo, selectWord, selectLine, gotoLine } from './editor.mjs';
-import { drawCorners, drawPill, drawZoomIcon, drawFilterIcon, drawFolderChevron, probeGraphics } from './corners.mjs';
+import { drawCorners, drawPill, drawZoomIcon, drawColumnsIcon, drawFilterIcon, drawFolderChevron, probeGraphics } from './corners.mjs';
 import { groupChanges, sortChanges, parsePatch, visiblePatch, createInbox, createLocalChanges } from './review.mjs';
 import { lastEdited } from './time.mjs';
 import { resizeGuide } from './resize-guide.mjs';
 import { literalSearch, lowerBound } from './search.mjs';
-const grammars = {
-  javascript: () => import('highlight.js/lib/languages/javascript'),
-  typescript: () => import('highlight.js/lib/languages/typescript'),
-  json: () => import('highlight.js/lib/languages/json'),
-  bash: () => import('highlight.js/lib/languages/bash'),
-  python: () => import('highlight.js/lib/languages/python'),
-  markdown: () => import('highlight.js/lib/languages/markdown'),
-};
 // Load only the grammar the user opens, after the first editor frame.
 const loadedGrammars = new Map();
 function highlighter(language) {
   if (!loadedGrammars.has(language)) loadedGrammars.set(language, Promise.all([
-    import('highlight.js/lib/core'), grammars[language](),
+    import('highlight.js/lib/core'), import(`highlight.js/lib/languages/${language}`),
   ]).then(([{ default: hl }, { default: grammar }]) => { hl.registerLanguage(language, grammar); return hl; }));
   return loadedGrammars.get(language);
 }
-const extensions = { js: 'javascript', mjs: 'javascript', cjs: 'javascript', ts: 'typescript', json: 'json', sh: 'bash', py: 'python', md: 'markdown' };
-const syntax = { keyword: '#bc9df8', string: '#9ddbaf', number: '#f5bc83', comment: '#81939d', literal: '#f5bc83', title: '#82c6fc', built_in: '#82c6fc', attr: '#82c6fc', section: '#b5efde', meta: '#a3a6e9' };
+const extensions = new Map(Object.entries({
+  js: 'javascript', jsx: 'javascript', mjs: 'javascript', cjs: 'javascript',
+  ts: 'typescript', tsx: 'typescript', mts: 'typescript', cts: 'typescript',
+  json: 'json', jsonc: 'json', yaml: 'yaml', yml: 'yaml', toml: 'ini', ini: 'ini',
+  sh: 'bash', bash: 'bash', zsh: 'bash', py: 'python', pyi: 'python', md: 'markdown', markdown: 'markdown',
+  html: 'xml', htm: 'xml', xml: 'xml', svg: 'xml', vue: 'xml', css: 'css', scss: 'scss',
+  c: 'c', h: 'c', cc: 'cpp', cpp: 'cpp', cxx: 'cpp', hpp: 'cpp', cs: 'csharp',
+  java: 'java', kt: 'kotlin', kts: 'kotlin', go: 'go', rs: 'rust', swift: 'swift',
+  rb: 'ruby', php: 'php', lua: 'lua', sql: 'sql', r: 'r', jl: 'julia', f90: 'fortran',
+  ps1: 'powershell', dockerfile: 'dockerfile', mk: 'makefile',
+}));
+const filenames = new Map(Object.entries({
+  dockerfile: 'dockerfile', containerfile: 'dockerfile', makefile: 'makefile',
+  gemfile: 'ruby', rakefile: 'ruby', '.bashrc': 'bash', '.zshrc': 'bash',
+}));
+function languageFor(path) {
+  const name = basename(path).toLowerCase();
+  return filenames.get(name) ?? (name.startsWith('dockerfile.') || name.startsWith('containerfile.') ? 'dockerfile' : extensions.get(extname(name).slice(1)));
+}
+const syntax = {
+  keyword: '#bc9df8', string: '#9ddbaf', number: '#f5bc83', comment: '#81939d', literal: '#f5bc83',
+  title: '#82c6fc', built_in: '#82c6fc', type: '#b5efde', attr: '#b5efde', attribute: '#a3a6e9',
+  name: '#82c6fc', section: '#b5efde', meta: '#a3a6e9', variable: '#e5c4a0',
+  symbol: '#f5bc83', 'selector-tag': '#82c6fc', 'selector-class': '#b5efde', 'selector-id': '#b5efde',
+};
 const scrollTrack = '#2c323b', scrollThumb = '#697482';
 const C = { bar: '#202328', canvas: '#14171b', gap: '#0f1115', header: '#23272e', chip: '#444c58', active: '#2c333b', line: '#1a1e23', selection: '#25434a', ink: '#e1e6eb', muted: '#a0aab6', mint: '#a4ebd3', warm: '#f2be88', red: '#f2a4a8' };
 const target = resolve(process.argv[2] ?? '.');
@@ -51,9 +66,9 @@ let files = [], changes = [], focus = 'tree', view = { type: 'empty' }, zoomed =
 let treeIndex = 0, treeTop = 0, gitTop = 0, treeScrolled = false, gitScrolled = false;
 const treeWheel = { get top() { return treeTop; }, set top(value) { treeTop = value; treeScrolled = true; } };
 const gitWheel = { get top() { return gitTop; }, set top(value) { gitTop = value; gitScrolled = true; } };
-let message = '', isGit = false, first = true;
+let message = '', isGit = false, first = true, branch = '', columnsView;
 let filterReads;
-let railRatio, projectRatio, dividerDrag;
+let railRatio, projectRatio, dividerDrag, dividerClick, rename;
 const guide = resizeGuide();
 const unreadChange = entry => isGit ? inbox.isUnread(entry.path) : entry.unread;
 const visibleChange = entry => !filterReads || filterReads.has(entry.path) || unreadChange(entry);
@@ -136,12 +151,13 @@ function watchBackground() {
   watchFolders();
 }
 function gitVersion() {
-  if (!gitDir) return '';
+  if (!gitDir) return { label: '', version: '' };
   const head = join(gitDir, 'HEAD');
-  let ref;
-  try { ref = readFileSync(head, 'utf8').trim().match(/^ref: (refs\/.+)$/)?.[1]; }
+  let ref, headValue = '';
+  try { headValue = readFileSync(head, 'utf8').trim(); ref = headValue.match(/^ref: (refs\/.+)$/)?.[1]; }
   catch (error) { if (error.code !== 'ENOENT') throw error; }
-  return `${stampAt(join(gitDir, 'index'))}:${stampAt(head)}:${ref ? stampAt(join(gitDir, ref)) : ''}:${stampAt(join(gitDir, 'packed-refs'))}`;
+  const label = ref?.startsWith('refs/heads/') ? ref.slice(11) : /^[a-f\d]{7,}$/i.test(headValue) ? `@${headValue.slice(0, 7)}` : '';
+  return { label, version: `${stampAt(join(gitDir, 'index'))}:${stampAt(head)}:${ref ? stampAt(join(gitDir, ref)) : ''}:${stampAt(join(gitDir, 'packed-refs'))}` };
 }
 function watchGit(path) {
   gitDir = path;
@@ -219,7 +235,8 @@ async function refresh(full = false) {
         sortChanges(changes, changeTimes);
         redraw = true;
       }
-      const nextIndex = gitVersion();
+      const { label, version: nextIndex } = gitVersion();
+      if (branch !== label) { branch = label; redraw = true; }
       indexVersion = nextIndex;
       if (view.type === 'diff' || view.type === 'diff-cleared') {
         const current = changes.find(group => group.path === view.path);
@@ -376,7 +393,7 @@ function openFile(file) {
 const entities = { amp: '&', lt: '<', gt: '>', quot: '"', '#x27': "'" };
 let syntaxTimer;
 function highlighted(doc, lines) {
-  const language = extensions[extname(doc.path).slice(1)];
+  const language = languageFor(doc.path);
   if (!language || doc.value.length > 96000) return null;
   if (doc.syntaxValue !== doc.value && doc.requestedSyntax !== doc.value) {
     const value = doc.requestedSyntax = doc.value;
@@ -405,7 +422,7 @@ function tokenize(hl, language, value) {
     const rows = [[]], stack = [];
     let row = 0;
     for (const match of html.matchAll(/<span class="([^"]*)">|<\/span>|[^<]+/g)) {
-      if (match[1]) stack.push(syntax[match[1].split(' ')[0].replace(/^hljs-/, '')]);
+      if (match[1]) stack.push(syntax[match[1].split(' ')[0].replace(/^hljs-/, '')] ?? stack.at(-1));
       else if (match[0] === '</span>') stack.pop();
       else {
         const bits = match[0].replace(/&(amp|lt|gt|quot|#x27);/g, (_, key) => entities[key]).split('\n');
@@ -418,7 +435,7 @@ function tokenize(hl, language, value) {
     return rows;
 }
 async function colorPatch(state) {
-  const language = extensions[extname(state.path).slice(1)];
+  const language = languageFor(state.path);
   const patch = state.patch;
   if (!language || patch.reduce((n, row) => n + row.text.length, 0) > 96000) return;
   try {
@@ -497,15 +514,18 @@ function draw(frame) {
   const width = right - left - 2, height = end - top;
   const minRail = 17, maxRail = Math.min(Math.floor(width * 0.55), width - 24);
   const minGitY = top + 5, maxGitY = end - 4;
-  const rail = singleFile || zoomed || w < 46 || h < 12 ? 0 : clamp(railRatio === undefined ? Math.min(34, Math.floor(w * 0.29)) : Math.round(railRatio * width), minRail, maxRail);
-  const mainX = rail ? left + rail + 2 : left;
+  const rail = columnsView || singleFile || zoomed || w < 46 || h < 12 ? 0 : clamp(railRatio === undefined ? Math.min(34, Math.floor(w * 0.29)) : Math.round(railRatio * width), minRail, maxRail);
+  const showViewer = !columnsView || Boolean(columnsView.file);
+  const columnLayout = columnsView && !columnsView.viewerZoom && layoutColumns(showViewer ? Math.max(10, maxRail) : right - left, w, height, showViewer);
+  const browserWidth = columnLayout?.width ?? 0;
+  const mainX = browserWidth && showViewer ? left + browserWidth + 2 : rail ? left + rail + 2 : left;
   const gitY = clamp(projectRatio === undefined ? Math.floor(h * 0.57) : top + Math.round(projectRatio * height), minGitY, maxGitY);
   const projectPane = box(left, top, rail, gitY - top - 1);
   const gitPane = box(left, gitY, rail, end - gitY);
   const mainPane = box(mainX, top, right - mainX, end - top);
   const projectRows = Math.max(0, projectPane.rows - 1), gitRows = Math.max(0, gitPane.rows - 1);
   const find = finding();
-  const doc = view.type === 'editor' ? view.doc : null;
+  const doc = showViewer && view.type === 'editor' ? view.doc : null;
   const editor = doc && layout(doc);
   const gutter = mainX + 8, mapX = right - 2, diffGutter = mainX + 15;
   const rows = mainPane.rows - 1 - Number(Boolean(find || prompt));
@@ -533,7 +553,7 @@ function draw(frame) {
     vertical: box(left + rail, top, 2, height), horizontal: box(left, gitY - 1, rail, 1),
     rail, gitY, left, top, width, height, minRail, maxRail, minGitY, maxGitY,
   };
-  else { rootPinned = rootHoverSuppressed = false; cancelDividerDrag(); }
+  else { rootPinned = rootHoverSuppressed = false; if (!columnsView) cancelDividerDrag(); }
   const label = (x, y, value, fg = C.ink, bold = false, clip = frame.rect, bg = C.canvas, underline = false) => {
     if (y >= 0 && y < h && x < w) text(frame, x, y, truncate(display(value), Math.max(0, clip.x + clip.columns - x)), { fg, bg, bold, underline }, clip);
   };
@@ -544,9 +564,11 @@ function draw(frame) {
   };
   const toggleColors = active => active ? [C.ink, C.header] : [C.chip, C.ink];
   paint(frame, frame.rect, { bg: C.gap });
-  paint(frame, mainPane, { bg: C.canvas });
+  if (columnLayout) drawColumns(frame, box(left, top, browserWidth, height), columnLayout);
+  if (showViewer) paint(frame, mainPane, { bg: C.canvas });
   if (rail) {
-    geometry.projectTitle = box(left, top, rail, 1);
+    const browse = geometry.browseButton = box(left + rail - 5, top, 4, 1);
+    geometry.projectTitle = box(left, top, browse.x - left, 1);
     const clip = box(left, top, rail - 1, end - top);
     const allChanges = changeList();
     const count = String(allChanges.length), countWidth = count.length + 2;
@@ -555,8 +577,12 @@ function draw(frame) {
     for (const [pane, title] of [[projectPane, display(basename(root)) || root], [gitPane, 'Changes']]) {
       paint(frame, pane, { bg: C.canvas });
       paint(frame, box(pane.x, pane.y, pane.columns, 1), { bg: C.header });
-      label(left + 1, pane.y, title, C.ink, true, pane === gitPane ? box(left, gitY, countX - left, 1) : clip, C.header);
+      label(left + 1, pane.y, title, C.ink, true, pane === gitPane ? box(left, gitY, countX - left, 1) : geometry.projectTitle, C.header);
     }
+    chip(browse, frame.graphics ? ' ' : '▌▌▌');
+    if (frame.graphics) drawColumnsIcon(frame, browse.x + 1, top, C.chip, C.ink);
+    const branchX = left + 10;
+    if (branch && countX - branchX >= 4) label(branchX, gitY, branch, C.muted, false, box(branchX, gitY, countX - branchX - 1, 1), C.header);
     const [filterBg, filterFg] = toggleColors(filterReads);
     chip(filter, frame.graphics ? ' ' : '≡', filterBg, filterFg);
     if (frame.graphics) drawFilterIcon(frame, filter.x + 1, gitY, filterBg, filterFg);
@@ -566,6 +592,7 @@ function draw(frame) {
     const gitList = filterReads ? allChanges.filter(visibleChange) : allChanges;
     geometry.gitList = gitList;
     treeTop = clamp(treeTop, 0, Math.max(0, files.length - projectRows));
+    if (rename && rename.column === undefined) treeTop = scroll(treeIndex, treeTop, projectRows);
     if (!treeScrolled) treeTop = scroll(treeIndex, treeTop, projectRows);
     const gitSelected = fromGit ? gitList.findIndex(file => file.path === view.path) : -1;
     gitTop = clamp(gitTop, 0, Math.max(0, gitList.length - gitRows));
@@ -575,14 +602,17 @@ function draw(frame) {
       const live = (pulse.get(file.path) ?? 0) > now;
       const modified = docs.has(file.path) && dirty(docs.get(file.path));
       const change = Boolean(file.parts);
-      const bg = live ? C.chip : shown ? '#353940' : C.canvas;
-      if (shown || live) paint(frame, box(left, y, rail, 1), { bg });
+      const renaming = !inChanges && rename?.column === undefined && rename?.entry.path === file.path;
+      const bg = live || renaming ? C.chip : shown ? '#353940' : C.canvas;
+      if (shown || live || renaming) paint(frame, box(left, y, rail, 1), { bg });
       label(left, y, live ? '▏' : modified ? '•' : ' ', live ? C.mint : modified ? C.warm : C.muted, true, clip, bg);
       if (change) {
         for (const [i, code] of [...prefix.trimEnd()].entries()) label(left + 1 + i, y, code, gitStatusColors[code] ?? C.muted, false, clip, bg);
       } else label(left + 1, y, prefix, live ? C.mint : color, false, clip, bg);
       const nameClip = inChanges ? box(left, top, rail - 3, end - top) : clip;
-      label(left + 1 + widthOf(prefix), y, inChanges ? basename(file.path) : file.name ?? file.path, C.ink, shown || live, nameClip, bg);
+      const nameX = left + 1 + widthOf(prefix);
+      if (renaming) drawRenameInput(frame, nameX, y, nameClip, bg);
+      else label(nameX, y, inChanges ? basename(file.path) : file.name ?? file.path, C.ink, shown || live, nameClip, bg);
       if (inChanges && unreadChange(file)) label(left + rail - 2, y, '●', '#ffffff', true, clip, bg);
       if (file.folder && frame.graphics) drawFolderChevron(frame, left + widthOf(prefix) - 1, y, expanded.has(file.path), bg, C.muted);
     };
@@ -599,18 +629,27 @@ function draw(frame) {
       label(left + 1, gitY + 1, hint, C.muted, false, clip, C.canvas);
     }
   }
+  if (showViewer) drawViewer();
+  if (dividerDrag && !frame.graphics) paint(frame, dividerGuideRect(), { bg: '#78818d' });
+  drawMenu();
+  if (quitArmed && columnsView && !menuVisible()) label(left + 1, h - 1, message, C.warm);
+  if (rename?.error && !columnsView) label(left + 1, h - 1 - Number(menuVisible()), rename.error, C.warm);
+  if (showViewer) updatePointer(frame.pointer.x, frame.pointer.y);
+
+  function drawViewer() {
   const name = view.path ?? '';
   const unsaved = doc && dirty(doc);
   const badge = unsaved ? '● Unsaved · Ctrl+S' : doc?.conflict ? 'Changed on disk' : '';
   const zoomButton = box(right - 5, top, 4, 1);
+  const viewerZoom = columnsView ? Boolean(columnsView.viewerZoom) : zoomed;
   const controlsEnd = singleFile ? right - 1 : zoomButton.x - 1;
   const badgeX = controlsEnd - widthOf(badge);
   const mainHeader = C.header;
   paint(frame, box(mainX, top, mainPane.columns, 1), { bg: mainHeader });
   if (!singleFile) {
-    const [zoomBg, zoomFg] = toggleColors(zoomed);
-    chip(zoomButton, frame.graphics ? ' ' : zoomed ? '❐' : '⛶', zoomBg, zoomFg);
-    if (frame.graphics) drawZoomIcon(frame, zoomButton.x + 1, top, zoomed, zoomBg, zoomFg);
+    const [zoomBg, zoomFg] = toggleColors(viewerZoom);
+    chip(zoomButton, frame.graphics ? ' ' : viewerZoom ? '❐' : '⛶', zoomBg, zoomFg);
+    if (frame.graphics) drawZoomIcon(frame, zoomButton.x + 1, top, viewerZoom, zoomBg, zoomFg);
     geometry.zoomButton = zoomButton;
   }
   const showBadge = badge && badgeX > mainX + 6;
@@ -895,7 +934,8 @@ function draw(frame) {
       pathTip(tip, copied ? 'Copied' : value, mainHeader);
     }
   }
-  if (dividerDrag && !frame.graphics) paint(frame, dividerGuideRect(), { bg: '#78818d' });
+  }
+  function drawMenu() {
   if (menuVisible()) {
     const menuY = h - 1;
     const menuRight = right;
@@ -921,7 +961,7 @@ function draw(frame) {
     }
     if (message) label(x, bar.y, message, C.warm, false, bar, C.bar);
   }
-  updatePointer(frame.pointer.x, frame.pointer.y);
+  }
 }
 
 function reveal(doc) {
@@ -943,16 +983,18 @@ function stopWheel() {
   stopWheelScrollX();
 }
 function scrollWithWheelX(target, delta) {
-  const live = view.type === 'editor' ? view.doc : view;
+  const browser = target === columnsView;
+  const current = () => browser ? columnsView : view.type === 'editor' ? view.doc : view;
+  const live = current();
   if (wheelScrollX?.target !== target || wheelScrollX.live !== live) stopWheelScrollX();
   if (!wheelScrollX) wheelScrollX = { target, live, at: target.left ?? 0 };
   const state = wheelScrollX;
-  const limit = () => geometry?.maxLeft ?? 0;
+  const limit = () => (browser ? geometry?.columnMaxLeft : geometry?.maxLeft) ?? 0;
   const left = target.left ?? 0;
   state.at = clamp(clamp(state.at + delta, left - 12, left + 12), 0, limit());
   if (state.timer) return;
   const step = () => {
-    if (state.live !== (view.type === 'editor' ? view.doc : view)) { stopWheelScrollX(); return; }
+    if (state.live !== current()) { stopWheelScrollX(); return; }
     const max = limit();
     state.at = clamp(state.at, 0, max);
     const distance = state.at - (state.target.left ?? 0);
@@ -999,7 +1041,7 @@ function diffHoverRow(x, y) {
   return view.content[view.top + y - body.y]?.jump ? y : -1;
 }
 function dividerGuideRect() {
-  const d = geometry?.dividers;
+  const d = activeDivider();
   if (!dividerDrag || !d) return;
   return dividerDrag.axis === 'vertical'
     ? box(d.left + clamp(dividerDrag.value, d.minRail, d.maxRail), d.top, 1, d.height - Number(menuVisible()))
@@ -1015,21 +1057,37 @@ function cancelDividerDrag() {
   dividerDrag = undefined;
   writeGuide();
 }
+function activeDivider() {
+  if (dividerDrag?.columnSplit) return geometry?.columnSplit;
+  return dividerDrag?.column ? geometry?.columnDividers?.find(d => d.column === dividerDrag.column) : geometry?.dividers;
+}
 function handleDividerMouse(mouse) {
-  const d = geometry?.dividers;
-  if (!d) return;
   const { x, y, action, button } = mouse;
+  const d = dividerDrag ? activeDivider() : geometry?.dividers ?? (insideRect(geometry?.columnSplit?.vertical, x, y) ? geometry.columnSplit : geometry?.columnDividers?.find(d => insideRect(d.vertical, x, y)));
+  if (!d) { if (dividerDrag) cancelDividerDrag(); return; }
   if (dividerDrag) {
     const { axis, offset } = dividerDrag;
     if (action !== 'drag' && action !== 'release') return false;
     const value = axis === 'vertical'
       ? clamp(x - d.left - offset, d.minRail, d.maxRail)
       : clamp(y + 1, d.minGitY, d.maxGitY);
+    if (value !== dividerDrag.value) dividerClick = undefined;
+    if (d.columnSplit) {
+      const changed = value !== d.rail;
+      if (changed) {
+        columnsView.splitWidth = value;
+        columnsView.alignSplit = true;
+      }
+      if (action === 'release') cancelDividerDrag();
+      else { dividerDrag.value = value; writeGuide(); }
+      return changed || action === 'release';
+    }
     if (action === 'release') {
       cancelDividerDrag();
       const changed = value !== (axis === 'vertical' ? d.rail : d.gitY);
       if (changed) {
-        if (axis === 'vertical') railRatio = value / d.width;
+        if (d.column) { d.column.width = value; columnsView.reveal = true; }
+        else if (axis === 'vertical') railRatio = value / d.width;
         else projectRatio = (value - d.top) / d.height;
       }
       return changed || !graphics;
@@ -1041,13 +1099,34 @@ function handleDividerMouse(mouse) {
   }
   if (action !== 'press' || button !== 'left' || conflict || y === geometry.menuBar?.y) return;
   const inside = rect => x >= rect.x && x < rect.x + rect.columns && y >= rect.y && y < rect.y + rect.rows;
-  if (inside(d.vertical)) dividerDrag = { axis: 'vertical', offset: x - d.vertical.x, value: d.rail };
-  else if (inside(d.horizontal)) dividerDrag = { axis: 'horizontal', value: d.gitY };
+  if ((d.column || d.columnSplit) && inside(d.vertical)) {
+    const target = d.column ?? columnsView;
+    const now = Date.now();
+    if (dividerClick?.target === target && now - dividerClick.at < 400) {
+      dividerClick = undefined;
+      autoFitColumn(d);
+      return true;
+    }
+    dividerClick = { target, at: now };
+  }
+  if (inside(d.vertical)) dividerDrag = { axis: 'vertical', offset: x - d.vertical.x, value: d.rail, column: d.column, columnSplit: d.columnSplit };
+  else if (d.horizontal && inside(d.horizontal)) dividerDrag = { axis: 'horizontal', value: d.gitY };
   else return;
   stopWheel();
   setTextPointer(false);
   writeGuide();
   return !graphics;
+}
+function autoFitColumn(divider) {
+  const column = divider.column ?? columnsView.columns.at(-1);
+  let width = 17;
+  for (const entry of column.entries) width = Math.max(width, widthOf(display(entry.name)) + 3);
+  if (divider.columnSplit) {
+    const previous = divider.columnRail ?? divider.minRail;
+    column.width = clamp(width, Math.min(17, divider.maxRail), divider.maxRail);
+    columnsView.splitWidth = clamp(divider.rail + column.width - previous, column.width, divider.maxRail);
+  } else column.width = clamp(width, divider.minRail, divider.maxRail);
+  columnsView.reveal = true;
 }
 function insideRect(rect, x, y) {
   return Boolean(rect && x >= rect.x && x < rect.x + rect.columns && y >= rect.y && y < rect.y + rect.rows);
@@ -1144,6 +1223,7 @@ function click(mouse, frame) {
   stopWheel();
   message = '';
   if (inProject) {
+    if (inside(geometry.browseButton)) { toggleColumns(); return true; }
     focus = 'tree';
     const row = y - projectPane.y - 1;
     if (row >= 0 && row < projectRows && files[treeTop + row]) { treeIndex = treeTop + row; openFile(files[treeIndex]); }
@@ -1218,12 +1298,385 @@ function save(doc, approved) {
     message = approved && conflict ? 'Disk changed again' : conflict ? '' : error.message;
   }
 }
+function toggleColumns(keepPrefix = false) {
+  stopWheel();
+  cancelDividerDrag();
+  if (!keepPrefix) prefixMode = false;
+  if (columnsView) {
+    const file = columnsView.file;
+    columnsView = undefined;
+    if (file) { alignTree(file.path); focus = 'main'; }
+    return;
+  }
+  if (singleFile) return;
+  rootPinned = false;
+  message = '';
+  setTextPointer(false);
+  columnsView = { columns: [directoryColumn('')], active: 0, first: 0 };
+  if (view.path) {
+    let path = '';
+    for (const part of view.path.split('/')) {
+      path = join(path, part);
+      const { columns, active } = columnsView;
+      const index = columns[active].entries.findIndex(entry => entry.path === path);
+      if (index < 0) break;
+      selectColumn(active, index);
+      if (columns[active + 1]) columnsView.active++;
+    }
+  }
+}
+
+function directoryColumn(path) {
+  return { path, entries: tree(root, new Set(), path), selected: -1, top: 0 };
+}
+
+function selectColumn(column, index) {
+  const state = columnsView;
+  const list = state.columns[column];
+  const entry = list.entries[index];
+  if (!entry) return;
+  state.active = column;
+  list.selected = index;
+  state.columns.length = column + 1;
+  state.file = entry.folder ? undefined : entry;
+  focus = 'tree';
+  if (entry.folder) { state.columns.push(directoryColumn(entry.path)); setTextPointer(false); }
+  else if (view.type === 'diff' || view.type === 'diff-cleared' || view.path !== entry.path) openFile(entry);
+  state.reveal = true;
+}
+
+function layoutColumns(budget, terminalWidth, height, preview) {
+  const state = columnsView;
+  const { columns, active } = state;
+  const rows = height - 1 - Number(menuVisible());
+  const min = Math.min(17, budget - (preview ? 0 : 2));
+  const max = Math.min(budget, Math.max(min, Math.floor(terminalWidth * .55)));
+  const width = list => clamp(list.width ?? 23, min, max);
+  const offsets = [0];
+  for (const list of columns) offsets.push(offsets.at(-1) + width(list) + 2);
+  const splitMin = width(columns.at(-1));
+  const splitWidth = preview && state.splitWidth !== undefined ? clamp(state.splitWidth, splitMin, budget) : undefined;
+  const extra = Math.max(0, (splitWidth ?? 0) - (offsets.at(-1) - 2));
+  offsets[offsets.length - 1] += extra;
+  const total = offsets.at(-1) - 2;
+  const split = preview ? { minRail: splitMin, maxRail: budget } : undefined;
+  if (state.reveal) {
+    stopWheelScrollX();
+    state.scrollWidth = undefined;
+    state.alignSplit = true;
+    const target = active + Number(Boolean(columns[active + 1] && width(columns[active]) + width(columns[active + 1]) + 2 <= budget));
+    state.first = Math.min(state.first, active);
+    for (let total = -2, i = target; i >= state.first; i--) {
+      total += width(columns[i]) + 2;
+      if (total > budget) { state.first = i + 1; break; }
+    }
+    const list = columns[active];
+    if (list.selected >= 0) list.top = scroll(list.selected, list.top, rows);
+    state.reveal = false;
+  }
+  state.first = clamp(state.first, 0, columns.length - 1);
+  const viewport = Math.min(splitWidth ?? state.scrollWidth ?? budget, budget, total);
+  const maxLeft = total - viewport;
+  if (splitWidth !== undefined && state.alignSplit) {
+    state.left = maxLeft;
+    state.scrollWidth = viewport;
+    state.alignSplit = false;
+  }
+  const items = [];
+  if (state.scrollWidth !== undefined) {
+    state.left = clamp(state.left, 0, maxLeft);
+    state.first = lowerBound(offsets, state.left + 1) - 1;
+    for (let index = state.first; index < columns.length && offsets[index] - state.left < viewport; index++) {
+      items.push({ index, offset: offsets[index] - state.left, rail: offsets[index + 1] - offsets[index] - 2, maxRail: max });
+    }
+    return { items, rows, min, offsets, maxLeft, width: preview ? viewport : budget, viewport, split };
+  }
+  let used = 0;
+  for (let index = state.first; index < columns.length && budget - used >= min; index++) {
+    const reserve = preview ? 0 : 2;
+    const maxRail = Math.min(max, budget - used - reserve);
+    const rail = clamp(width(columns[index]), min, Math.max(min, maxRail));
+    items.push({ index, offset: used, rail, maxRail });
+    used += rail + 2;
+  }
+  if (!preview) return { items, rows, min, offsets, maxLeft, width: budget, viewport };
+  const occupied = used - 2;
+  for (const item of items) item.maxRail = Math.min(item.maxRail, item.rail + budget - occupied);
+  return { items, rows, min, offsets, maxLeft: total - occupied, width: occupied, viewport: occupied, split };
+}
+
+function drawColumns(frame, pane, { items, rows, min, offsets, maxLeft, viewport, split }) {
+  const state = columnsView;
+  const { columns, active } = state;
+  const close = box(pane.x + pane.columns - 5, pane.y, 4, 1);
+  const painted = [], dividers = [];
+  Object.assign(geometry, { closeColumns: close, columns: painted, columnRows: rows, columnOffsets: offsets, columnMaxLeft: maxLeft, columnViewport: viewport, columnSingle: items.filter(item => item.offset + item.rail > 0).length === 1, columnDividers: dividers });
+  if (split) geometry.columnSplit = {
+    ...split, columnSplit: true, rail: pane.columns, left: pane.x, top: pane.y, height: pane.rows,
+    columnRail: items.at(-1)?.index === columns.length - 1 ? items.at(-1).rail : undefined,
+    vertical: box(pane.x + pane.columns, pane.y, 2, pane.rows),
+  };
+  const label = (x, y, value, clip, fg = C.ink, bg = C.canvas, bold = false) => {
+    text(frame, x, y, truncate(display(value), Math.max(0, clip.x + clip.columns - x)), { fg, bg, bold }, clip);
+  };
+  paint(frame, pane, { bg: C.canvas });
+  paint(frame, box(1, 1, pane.columns, 1), { bg: C.header });
+  const path = join(root, state.file?.path ?? columns.at(-1).path);
+  const title = basename(path) || path;
+  const clip = geometry.columnsTitle = box(pane.x, pane.y, close.x - pane.x - 1, 1);
+  geometry.columnsTitlePath = path;
+  label(pane.x + 1, pane.y, title, clip, C.ink, C.header, true);
+  paint(frame, close, { bg: C.ink });
+  drawPill(frame, close, C.header, C.ink);
+  if (frame.graphics) drawColumnsIcon(frame, close.x + 1, close.y, C.ink, C.header);
+  else label(close.x, close.y, '▌▌▌', close, C.header, C.ink, true);
+  for (const { index, offset, rail, maxRail } of items) {
+    const x = pane.x + offset;
+    const list = columns[index];
+    const start = Math.max(pane.x, x), end = Math.min(pane.x + pane.columns, x + rail);
+    const rect = box(start, pane.y + 1, end - start, rows);
+    const inner = rect;
+    painted.push({ rect, index });
+    if (maxRail >= min && x + rail >= pane.x && x + rail <= pane.x + pane.columns) {
+      const vertical = box(x + rail, rect.y, state.file && x + rail === pane.x + pane.columns ? 2 : Math.min(2, pane.x + pane.columns - x - rail), rect.rows);
+      paint(frame, vertical, { bg: C.gap });
+      if (maxRail > min && vertical.columns && (!split || x + rail < pane.x + pane.columns)) dividers.push({ vertical, column: list, rail, minRail: min, maxRail, left: x, top: rect.y, height: pane.rows - 1 });
+    }
+    list.top = clamp(list.top, 0, Math.max(0, list.entries.length - rows));
+    if (!list.entries.length) label(x + 1, rect.y, 'No entries', inner, C.muted);
+    list.entries.slice(list.top, list.top + rows).forEach((entry, row) => {
+      const selected = list.top + row === list.selected;
+      const bg = selected ? index === state.active ? C.chip : C.active : C.canvas;
+      const y = rect.y + row;
+      if (selected) paint(frame, box(start, y, rect.columns, 1), { bg });
+      const name = box(start, y, Math.min(end, x + rail - 2) - start, 1);
+      if (rename?.column === index && rename.entry.path === entry.path) drawRenameInput(frame, x + 1, y, name, bg);
+      else label(x + 1, y, entry.name, name, C.ink, bg, selected);
+      const arrow = x + rail - 2;
+      if (entry.folder && insideRect(inner, arrow, y)) {
+        if (frame.graphics) drawFolderChevron(frame, arrow, y, false, bg, C.muted);
+        else label(arrow, y, '›', inner, C.muted, bg);
+      }
+    });
+  }
+  drawCorners(frame, pane, C.gap, C.header, C.canvas);
+  if (rename?.error) label(pane.x + 1, pane.y + pane.rows - 1 - Number(menuVisible()), rename.error, pane, C.warm);
+  const { x, y } = frame.pointer;
+  geometry.columnsHover = !rename && !conflict && !dividerDrag && insideRect(clip, x, y);
+  if (geometry.columnsHover) {
+    const pathLabel = display(projectPathLabel(path, homedir()));
+    const room = clip.columns - 3;
+    const value = copiedPath === path ? 'Copied' : widthOf(pathLabel) <= room ? pathLabel : `…/${display(title)}`;
+    const tip = box(clip.x, clip.y, Math.min(clip.columns, widthOf(value) + 3), 1);
+    paint(frame, tip, { bg: C.chip });
+    drawPill(frame, tip, C.header, C.chip);
+    label(tip.x + 1, tip.y, value, tip, C.ink, C.chip);
+  }
+}
+
+function drawRenameInput(frame, x, y, clip, bg) {
+  const fieldX = Math.max(clip.x, x);
+  const room = clip.x + clip.columns - fieldX;
+  if (room < 1) return;
+  const input = display(rename.value);
+  const caret = widthOf(display(rename.value.slice(0, rename.cursor)));
+  const skip = indexAt(input, Math.max(0, caret - room + 1));
+  const hidden = widthOf(input.slice(0, skip));
+  const from = Math.max(skip, display(rename.value.slice(0, Math.min(rename.anchor, rename.cursor))).length);
+  const to = display(rename.value.slice(0, Math.max(rename.anchor, rename.cursor))).length;
+  const draw = (x, value, bg) => text(frame, x, y, truncate(value, Math.max(0, clip.x + clip.columns - x)), { fg: C.ink, bg, bold: true }, clip);
+  draw(fieldX, input.slice(skip), bg);
+  if (from < to) draw(fieldX + widthOf(input.slice(skip, from)), input.slice(from, to), '#365d8a');
+  frame.cursor = { x: fieldX + clamp(caret - hidden, 0, room - 1), y };
+}
+
+function startRename() {
+  const column = columnsView?.active;
+  const list = columnsView?.columns[column];
+  const entry = list ? list.entries[list.selected] : files[treeIndex];
+  if (!entry) return;
+  stopWheel();
+  focus = 'tree';
+  treeScrolled = false;
+  rename = { entry, column, value: entry.name, cursor: entry.name.length - (entry.folder ? 0 : extname(entry.name).length), anchor: 0 };
+  if (columnsView) columnsView.reveal = true;
+}
+
+function applyRename() {
+  const { entry, value, column } = rename;
+  if (value === entry.name) { rename = undefined; return; }
+  if (!value || value === '.' || value === '..' || /[\/\x00-\x1f\x7f]/.test(value)) {
+    rename.error = 'Enter a valid filename.';
+    return;
+  }
+  const path = join(dirname(entry.path), value);
+  const old = join(root, entry.path), next = join(root, path);
+  try {
+    const source = lstatSync(old);
+    if (entry.folder ? !source.isDirectory() : !source.isFile()) throw Error('The selected entry changed on disk.');
+    if (entry.folder) {
+      // Reserve the name before moving the folder; never replace an existing entry.
+      mkdirSync(next, { mode: 0o700 });
+      const reserved = lstatSync(next);
+      try { renameSync(old, next); }
+      catch (error) {
+        const current = lstatSync(next, { throwIfNoEntry: false });
+        if (current?.ino === reserved.ino && current.dev === reserved.dev) rmdirSync(next);
+        throw error;
+      }
+    } else {
+      linkSync(old, next);
+      try { unlinkSync(old); }
+      catch (error) { unlinkSync(next); throw error; }
+    }
+  } catch (error) {
+    rename.error = error.code === 'EEXIST' ? 'A file with that name already exists.' : `Rename failed: ${error.code ?? error.message}`;
+    return;
+  }
+  const moved = name => name === entry.path || entry.folder && name?.startsWith(entry.path + '/') ? path + name.slice(entry.path.length) : name;
+  for (const [name, doc] of [...docs]) if (moved(name) !== name) {
+    docs.delete(name);
+    doc.path = join(root, moved(name));
+    docs.set(moved(name), doc);
+  }
+  for (const [name, position] of [...positions]) if (moved(name) !== name) {
+    positions.delete(name);
+    positions.set(moved(name), position);
+  }
+  for (const name of [...expanded]) if (moved(name) !== name) {
+    expanded.delete(name);
+    expanded.add(moved(name));
+  }
+  const previousViewPath = view.path;
+  const viewerPath = moved(previousViewPath);
+  rename = undefined;
+  scanTree();
+  alignTree(path);
+  if (column !== undefined) {
+    const list = columnsView.columns[column];
+    list.entries = directoryColumn(list.path).entries;
+    const index = list.entries.findIndex(file => file.path === path);
+    if (index >= 0) selectColumn(column, index);
+    else {
+      list.selected = -1;
+      columnsView.file = entry.folder ? undefined : { ...entry, path, name: value };
+      if (columnsView.file) openFile(columnsView.file);
+    }
+  }
+  if (viewerPath !== previousViewPath && view.path === previousViewPath) openFile({ path: viewerPath });
+  scheduleRefresh(entry.path);
+  scheduleRefresh(path);
+}
+
+function renameKey(key) {
+  if (key.mouse || key.event === 'release') return true;
+  const { name, base, ctrl, shift, alt } = key;
+  if (name === 'escape') { rename = undefined; return true; }
+  if (name === 'enter' || name === 'newline') { applyRename(); return true; }
+  const { value, cursor, anchor } = rename;
+  const from = Math.min(cursor, anchor), to = Math.max(cursor, anchor);
+  const points = [0];
+  for (const char of value) points.push(points.at(-1) + char.length);
+  const prior = points[lowerBound(points, cursor) - 1] ?? 0;
+  const next = points[lowerBound(points, cursor + 1)] ?? value.length;
+  if (ctrl && base === 'a') { rename.anchor = 0; rename.cursor = value.length; }
+  else if (!ctrl && !alt && ['left', 'right', 'home', 'end'].includes(name)) {
+    rename.cursor = name === 'home' ? 0 : name === 'end' ? value.length : name === 'left' ? !shift && from !== to ? from : prior : !shift && from !== to ? to : next;
+    if (!shift) rename.anchor = rename.cursor;
+  } else if (!ctrl && !alt) {
+    let a = from, b = to, input;
+    if (name === 'backspace') { if (a === b) a = prior; input = ''; }
+    else if (name === 'delete') { if (a === b) b = next; input = ''; }
+    else if (name === 'char' || name === 'paste' || name === 'space') input = key.text ?? '';
+    if (input !== undefined && !/[\/\x00-\x1f\x7f]/.test(input)) {
+      rename.value = value.slice(0, a) + input + value.slice(b);
+      rename.anchor = rename.cursor = a + input.length;
+      rename.error = undefined;
+    }
+  }
+  return true;
+}
+
+function columnsKey(key) {
+  const state = columnsView;
+  if (key.mouse) {
+    const { x, y, action, button } = key.mouse;
+    const left = action === 'press' && button === 'left';
+    if (left && insideRect(geometry?.closeColumns, x, y)) { toggleColumns(); return true; }
+    if (action === 'scroll-left' || action === 'scroll-right') {
+      const direction = action === 'scroll-left' ? -1 : 1;
+      if (!geometry?.columnOffsets) return false;
+      if (geometry.columnSingle) {
+        stopWheelScrollX();
+        state.scrollWidth = undefined;
+        state.first = clamp(state.first + direction, 0, state.columns.length - 1);
+      } else if (geometry.columnMaxLeft > 0) {
+        if (state.scrollWidth === undefined) {
+          state.left = geometry.columnOffsets[state.first];
+          state.scrollWidth = geometry.columnViewport;
+        }
+        scrollWithWheelX(state, direction * 5);
+      }
+      return true;
+    }
+    const hit = geometry?.columns?.find(({ rect }) => insideRect(rect, x, y));
+    const list = hit && state.columns[hit.index];
+    if (!list) return false;
+    if (action === 'scroll-up' || action === 'scroll-down') {
+      list.top = clamp(list.top + (action === 'scroll-up' ? -3 : 3), 0, Math.max(0, list.entries.length - geometry.columnRows));
+      return true;
+    }
+    if (left) {
+      const index = list.top + y - hit.rect.y;
+      if (!list.entries[index]) return true;
+      const now = Date.now(), previous = state.click;
+      if (state.file?.path === list.entries[index].path && previous?.column === hit.index && previous.index === index && now - previous.time < 400) {
+        toggleColumns();
+      } else {
+        selectColumn(hit.index, index);
+        state.click = { column: hit.index, index, time: now };
+      }
+      return true;
+    }
+    return false;
+  }
+  const { name, ctrl, base } = key;
+  if (ctrl && (base === 'd' || base === 'c')) { if (key.event !== 'repeat') requestQuit(); return true; }
+  if (key.event === 'release') return false;
+  quitArmed = false;
+  message = '';
+  if (name === 'escape') { toggleColumns(); return true; }
+  const { active, columns } = state;
+  const list = columns[active];
+  if (name === 'left' && active > 0) {
+    state.active--; state.first = Math.min(state.first, state.active); state.reveal = true;
+  } else if (name === 'enter' || name === 'newline') {
+    startRename();
+  } else if (name === 'right' || name === 'space' || base === 'space') {
+    if (columns[active + 1]) {
+      state.active++;
+      if (columns[state.active].entries.length) selectColumn(state.active, 0);
+      else state.reveal = true;
+    } else if (state.file && name !== 'right') toggleColumns();
+  } else if (['up', 'down', 'pageup', 'pagedown', 'home', 'end'].includes(name)) {
+    const page = geometry?.columnRows ?? 1;
+    const next = { up: list.selected - 1, down: list.selected + 1, pageup: list.selected - page, pagedown: list.selected + page, home: 0, end: list.entries.length - 1 };
+    selectColumn(active, clamp(next[name], 0, list.entries.length - 1));
+  } else return false;
+  return true;
+}
+
 function toggleChangeFilter() {
   stopWheel();
   filterReads = filterReads ? undefined : new Set();
 }
 function toggleZoom() {
   cancelDividerDrag();
+  if (columnsView) {
+    columnsView.viewerZoom = !columnsView.viewerZoom;
+    focus = columnsView.viewerZoom ? 'main' : 'tree';
+    return;
+  }
   zoomed = !zoomed;
   if (zoomed) focus = 'main';
 }
@@ -1365,6 +1818,10 @@ function closeSearch(confirm) {
     search.view.editing = search.editing;
     focus = search.focus;
     search = undefined;
+    if (confirm) {
+      lastQuery = '';
+      if (!prefixMode) togglePrefix();
+    }
   }
 }
 function stepSearch(direction) {
@@ -1411,9 +1868,19 @@ function searchKey(key) {
 }
 function prefixItems() {
   if (conflict) return [];
+  if (columnsView && !columnsView.viewerZoom) return [
+    ['P', 'Columns', 'p', () => toggleColumns(true), true],
+    ['← →', 'Columns', '', () => columnsKey({ name: 'right' })],
+    ['↑ ↓', 'Select', '', () => columnsKey({ name: 'down' })],
+    ['Space', 'Open', '', () => columnsKey({ name: 'space' })],
+    ['Enter', 'Rename', '', startRename],
+    ['Esc', 'Minimize', '', () => toggleColumns()],
+    ...(columnsView.file ? [['M', 'Zoom', 'm', toggleZoom]] : []),
+  ];
   const items = [];
   if (!singleFile) items.push(['F', 'Filter', 'f', toggleChangeFilter, Boolean(filterReads)]);
-  if (!singleFile) items.push(['M', 'Zoom', 'm', toggleZoom, zoomed]);
+  if (!singleFile) items.push(['M', 'Zoom', 'm', toggleZoom, columnsView ? columnsView.viewerZoom : zoomed]);
+  if (!singleFile) items.push(['P', 'Columns', 'p', () => toggleColumns(true), Boolean(columnsView)]);
   if (view.type === 'editor' || view.type === 'diff' && view.patch) {
     items.push(['/', 'Find', '/', openFind]);
     if (lastQuery) {
@@ -1421,6 +1888,7 @@ function prefixItems() {
       items.push(['Shift+N', 'Previous match', 'N', () => stepSearch(-1)]);
     }
   }
+  if (!columnsView && focus === 'tree' && geometry?.projectPane.columns && files[treeIndex]) items.push(['Enter', 'Rename', '', startRename]);
   if (nextUnread()) items.push(['U', 'Next unread', 'u', openNextChange]);
   if (view.type === 'editor') {
     items.push(['S', 'Save', 's', () => save(view.doc)]);
@@ -1439,6 +1907,30 @@ function jumpToPrompt() {
 }
 
 function keys(key, frame) {
+  if (rename) return renameKey(key);
+  if (columnsView && !columnsView.viewerZoom && !conflict && !prompt && !finding()) {
+    if (key.mouse) {
+      const { x, y, action } = key.mouse;
+      if (insideRect(geometry?.menuBar, x, y)) return click(key.mouse, frame);
+      if (prefixMode && action === 'press') togglePrefix();
+      const divider = handleDividerMouse(key.mouse);
+      if (divider !== undefined) return divider;
+      const overTitle = insideRect(geometry?.columnsTitle, x, y);
+      if (overTitle && action === 'press' && key.mouse.button === 'left') { copyPath(frame, geometry.columnsTitlePath); return true; }
+      if (overTitle !== Boolean(geometry?.columnsHover) && (action === 'move' || action === 'drag')) {
+        updatePointer(x, y);
+        return true;
+      }
+      if (columnsView.file && (textDrag || horizontalDrag || insideRect(geometry?.mainPane, x, y))) return click(key.mouse, frame);
+      return columnsKey(key);
+    }
+    if (prefixMode && !key.ctrl && !key.alt) {
+      if (key.base === 'p') { if (key.event !== 'repeat') toggleColumns(true); return true; }
+      if (key.base === 'm' && columnsView.file) { if (key.event !== 'repeat') toggleZoom(); return true; }
+    }
+    if (!(key.ctrl && key.base === 'b') && !(prefixMode && key.name === 'escape') &&
+        (prefixMode || focus !== 'main' || !columnsView.file || key.name === 'escape')) return columnsKey(key);
+  }
   if (key.mouse) {
     const { x, y, action } = key.mouse, bar = geometry?.menuBar;
     const insideBar = bar && y === bar.y && x >= bar.x && x < bar.x + bar.columns;
@@ -1484,7 +1976,11 @@ function keys(key, frame) {
     return true;
   }
   quitArmed = false;
-  if (ctrl && base === 'n') { openNextChange(); return true; }
+  if (!columnsView && focus === 'tree' && geometry?.projectPane.columns && !ctrl && !key.alt && (name === 'enter' || name === 'newline')) {
+    startRename();
+    return true;
+  }
+  if (ctrl && base === 'n') { if (!columnsView) openNextChange(); return true; }
   if (ctrl && base === 's' && view.type === 'editor') { save(view.doc); return true; }
   if (ctrl && !shift && !key.alt && base === 'x' && view.type === 'editor') return applyEditorKey(key, frame);
   if (prefixMode && !ctrl && !key.alt) {
@@ -1499,7 +1995,7 @@ function keys(key, frame) {
     doc.left = clamp((doc.left ?? 0) + (name === 'left' ? -4 : 4), 0, geometry?.maxLeft ?? 0);
     return true;
   }
-  if (!ctrl && !key.alt && (name === 'up' || name === 'down')) return browseFiles(name === 'up' ? -1 : 1);
+  if (!columnsView && !ctrl && !key.alt && (name === 'up' || name === 'down')) return browseFiles(name === 'up' ? -1 : 1);
   if (focus === 'tree' && name === 'right') { openFile(files[treeIndex]); return true; }
   if (focus === 'main' && view.content) {
     if (name === 'pageup' || name === 'pagedown') {
@@ -1550,7 +2046,7 @@ function quietOutput(stream) {
 }
 // tui drops the Super modifier. Ctrl and Option use the regular editor input path.
 function superArrow(name, shift) {
-  if (view.type !== 'editor' || conflict) return;
+  if (view.type !== 'editor' || conflict || columnsView && focus !== 'main') return;
   const { doc } = view;
   const { lines, offsets, row } = layout(doc);
   const next = name === 'up' ? 0 : name === 'down' ? doc.value.length
