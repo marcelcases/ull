@@ -152,8 +152,45 @@ export function redo(doc) {
   if (!change) return false;
   doc.value = doc.value.slice(0, change.start) + change.text + doc.value.slice(change.start + change.removed.length);
   doc.undo.push(change);
-  doc.cursor = change.cursor + change.text.length;
-  doc.anchor = change.anchor + change.text.length;
+  doc.cursor = change.after?.cursor ?? change.cursor + change.text.length;
+  doc.anchor = change.after?.anchor ?? change.anchor + change.text.length;
+  return true;
+}
+
+export function moveSelection(doc, target, linewise = false) {
+  const { value, cursor, anchor } = doc;
+  const lo = Math.min(cursor, anchor), hi = Math.max(cursor, anchor);
+  if (lo === hi || target >= lo && target <= hi || target < 0 || target > value.length) return false;
+  let result, start, end;
+  if (linewise) {
+    const { lines, offsets } = layout(doc);
+    const trailing = value.endsWith('\n');
+    const rows = trailing ? lines.slice(0, -1) : [...lines];
+    const from = offsets.indexOf(lo);
+    const after = hi === value.length ? rows.length : offsets.indexOf(hi);
+    const drop = target === value.length ? rows.length : offsets.indexOf(target);
+    if (from < 0 || after <= from || drop < 0) return false;
+    const block = rows.splice(from, after - from);
+    const index = drop < from ? drop : drop - block.length;
+    const before = rows.slice(0, index), afterDrop = rows.slice(index);
+    result = before.concat(block, afterDrop).join('\n') + (trailing ? '\n' : '');
+    start = before.reduce((sum, line) => sum + line.length + 1, 0);
+    end = start + block.reduce((sum, line) => sum + line.length + 1, 0) - Number(!trailing && !afterDrop.length);
+  } else {
+    const selected = value.slice(lo, hi);
+    const without = value.slice(0, lo) + value.slice(hi);
+    start = target < lo ? target : target - selected.length;
+    end = start + selected.length;
+    result = without.slice(0, start) + selected + without.slice(start);
+  }
+  if (result === value) return false;
+  let from = 0, tail = 0;
+  while (value[from] === result[from] && from < value.length) from++;
+  while (tail < value.length - from && value[value.length - 1 - tail] === result[result.length - 1 - tail]) tail++;
+  push(doc, from, result.slice(from, result.length - tail), value.slice(from, value.length - tail), cursor, anchor);
+  doc.anchor = anchor <= cursor ? start : end;
+  doc.cursor = anchor <= cursor ? end : start;
+  doc.undo.at(-1).after = { anchor: doc.anchor, cursor: doc.cursor };
   return true;
 }
 

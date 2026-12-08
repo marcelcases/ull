@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, rmSync, readdirSync, writeFileSync, readFileSync, existsSync, realpathSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, renameSync, readdirSync, writeFileSync, readFileSync, existsSync, realpathSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createKeyReader, createTestApp, text } from 'tui';
 import { drawCorners, drawFilterIcon } from './corners.mjs';
-import { edit, indexAt, readDocument, syncDocument, saveDocument, SaveConflict, redo, reindent, selectWord, selectLine, gotoLine, nextWord, previousWord } from './editor.mjs';
+import { edit, indexAt, readDocument, syncDocument, saveDocument, SaveConflict, redo, reindent, selectWord, selectLine, gotoLine, moveSelection, nextWord, previousWord } from './editor.mjs';
 import { projectPathLabel, scanProject, git, diff, parseStatus, gitStatusLabel } from './project.mjs';
 import { groupChanges, sortChanges, parsePatch, visiblePatch, createInbox, createLocalChanges } from './review.mjs';
 import { lastEdited } from './time.mjs';
@@ -273,6 +273,27 @@ test('Git inbox tracks only session changes and acknowledges the version that wa
   assert.equal(inbox.isUnread(a.path), false);
 });
 
+test('moving a line preserves newline style and undo restores the original selection', () => {
+  const doc = { value: 'alpha\nbeta\ngamma', anchor: 0, cursor: 6, undo: [], redo: [] };
+  assert.equal(moveSelection(doc, 4, true), false);
+  assert.equal(moveSelection(doc, doc.value.length, true), true);
+  assert.equal(doc.value, 'beta\ngamma\nalpha');
+  assert.equal(doc.value.slice(doc.anchor, doc.cursor), 'alpha');
+  edit(doc, { ctrl: true, base: 'z' });
+  assert.equal(doc.value, 'alpha\nbeta\ngamma');
+  assert.deepEqual([doc.anchor, doc.cursor], [0, 6]);
+  redo(doc);
+  assert.equal(doc.value, 'beta\ngamma\nalpha');
+  assert.equal(doc.value.slice(doc.anchor, doc.cursor), 'alpha');
+});
+
+test('moving selected text between lines keeps its selection', () => {
+  const doc = { value: 'one two\nthree\n', anchor: 7, cursor: 4, undo: [], redo: [] };
+  assert.equal(moveSelection(doc, 9), true);
+  assert.equal(doc.value, 'one \nttwohree\n');
+  assert.deepEqual([doc.anchor, doc.cursor], [9, 6]);
+});
+
 test('project root labels abbreviate only paths inside the home directory', () => {
   assert.equal(projectPathLabel('/home/user/Repos/demo', '/home/user'), '~/Repos/demo');
   assert.equal(projectPathLabel('/home/user', '/home/user'), '~');
@@ -308,6 +329,36 @@ test('non-Git projects list nested changes and remove deleted files', async t =>
   rmSync(join(root, 'closed'), { recursive: true });
   local.update(await scanProject(root, 'closed'), 'closed');
   assert.deepEqual(local.list(), []);
+});
+
+test('internal moves preserve local read state and later edits become unread', async t => {
+  const root = fixture(t), local = createLocalChanges();
+  mkdirSync(join(root, 'destination'));
+  writeFileSync(join(root, 'source.txt'), 'original');
+  local.update(await scanProject(root));
+  writeFileSync(join(root, 'source.txt'), 'updated');
+  local.update(await scanProject(root));
+  assert.ok(local.acknowledge(local.list()[0]));
+
+  const next = 'destination/source.txt';
+  renameSync(join(root, 'source.txt'), join(root, next));
+  const scan = await scanProject(root);
+  local.relocate('source.txt', next, false, scan.files.get(next).stamp);
+  assert.equal(local.update(scan), false);
+  assert.deepEqual(local.list().map(({ path, unread }) => [path, unread]), [[next, false]]);
+  writeFileSync(join(root, next), 'updated externally again');
+  assert.equal(local.update(await scanProject(root)), true);
+  assert.equal(local.list()[0].unread, true);
+});
+
+test('Git inbox does not flag an internal move but flags the next edit', () => {
+  const inbox = createInbox();
+  const group = { path: 'destination/file.txt', parts: [{ code: 'U' }] };
+  inbox.update([], new Map());
+  inbox.update([group], new Map([[group.path, 'move']]), new Set([group.path]));
+  assert.equal(inbox.isUnread(group.path), false);
+  inbox.update([group], new Map([[group.path, 'edit']]));
+  assert.equal(inbox.isUnread(group.path), true);
 });
 
 test('non-Git change scans report Vim swaps but ignore ull save temporaries', async t => {

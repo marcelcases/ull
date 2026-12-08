@@ -123,6 +123,24 @@ export function createLocalChanges(onChange) {
       if (changed) ordered = undefined;
       return changed;
     },
+    relocate(from, to, folder, stamp) {
+      const inside = path => path === from || folder && path.startsWith(`${from}/`);
+      const destination = path => to + path.slice(from.length);
+      for (const [path, entry] of [...files]) if (inside(path)) {
+        files.delete(path);
+        files.set(destination(path), stamp && path === from ? { ...entry, stamp } : entry);
+      }
+      if (!folder && stamp && !files.has(to)) files.set(to, { stamp });
+      for (const path of [...directories]) if (inside(path)) {
+        directories.delete(path);
+        directories.add(destination(path));
+      }
+      for (const [path, entry] of [...recent]) if (inside(path)) {
+        recent.delete(path);
+        recent.set(destination(path), { ...entry, path: destination(path) });
+        ordered = undefined;
+      }
+    },
     get directories() { return directories; },
     stamp(path) { return files.get(path)?.stamp; },
     list() { return ordered ??= [...recent.values()].sort((a, b) => b.time - a.time || a.path.localeCompare(b.path)); },
@@ -140,9 +158,9 @@ export function createInbox() {
   const unread = new Set();
   const version = (group, stamp) => JSON.stringify([group.parts, stamp ?? '']);
   return {
-    update(groups, stamps) {
+    update(groups, stamps, quietPaths = new Set()) {
       const next = new Map(groups.map(group => [group.path, version(group, stamps.get(group.path))]));
-      if (versions) for (const [path, revised] of next) if (revised !== versions.get(path)) unread.add(path);
+      if (versions) for (const [path, revised] of next) if (revised !== versions.get(path) && !quietPaths.has(path)) unread.add(path);
       for (const path of unread) if (!next.has(path)) unread.delete(path);
       versions = next;
     },

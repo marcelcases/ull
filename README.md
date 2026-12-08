@@ -27,4 +27,6 @@ Use `ull --version` (`-v`) to check the installed version, `ull --update` (`-u`)
 
 Press `Ctrl+B` for shortcuts. Use the columns button in Project or `Ctrl+B`, then `P` to toggle column browsing. Select a file to preview it and press `Space` to open it in the normal layout. Press `Enter` to rename a selected file or folder in Project or Columns. Drag the column dividers to resize. In Git projects, Changes shows the current branch.
 
-[Build from source and release](RELEASING.md) · [MIT License](LICENSE)
+Double-click an empty area to create a file. Drag an entry onto a folder to move it. In Project or Columns, `Ctrl+B`, then `D` twice permanently deletes the selected entry.
+
+[Changelog](CHANGELOG.md) · [Build and release](RELEASING.md) · [MIT License](LICENSE)

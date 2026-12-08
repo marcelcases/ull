@@ -60,4 +60,4 @@ jobs:
           VERSION: ${{ github.ref_name }}
         run: |
           printf '%s\n' "$VERSION" > dist/VERSION
-          gh release create "$VERSION" --verify-tag --title "ull $VERSION" --generate-notes --latest dist/*
+          gh release create "$VERSION" --verify-tag --title "ull $VERSION" --notes-from-tag --latest dist/*
