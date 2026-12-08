@@ -453,15 +453,14 @@ test('Git diff accepts cancellation', async t => {
   await assert.rejects(diff(root, { kind: 'worktree', path: 'example.txt' }, signal), { name: 'AbortError' });
 });
 
-test('launcher shows usage in help and refuses to uninstall a source checkout', t => {
+test('launcher shows usage in help and refuses to remove a source checkout', t => {
   const root = fixture(t);
   const run = (...args) => spawnSync('sh', ['./ull', ...args], { encoding: 'utf8', env: { ...process.env, HOME: root } });
   assert.match(run('-h').stdout, /^Usage: ull .*\n/);
   assert.equal(run('--help').stdout, run('-h').stdout);
-  assert.match(run('-h').stdout, /uninstall/);
+  assert.match(run('-h').stdout, /-r, remove/);
   assert.equal(run('--bogus').status, 1);
-  assert.match(run('uninstall').stderr, /not a managed installation/);
-  assert.match(run('-u').stderr, /not a managed installation/);
+  for (const command of ['remove', '-r', '-u']) assert.match(run(command).stderr, /not from install\.sh/);
 });
 
 test('launcher defaults to the current directory', t => {
@@ -479,7 +478,7 @@ test('launcher defaults to the current directory', t => {
   }
 });
 
-test('managed launcher updates through the installer and uninstalls only ull', t => {
+test('installed launcher updates through the installer and removes only ull', t => {
   const root = fixture(t), install = join(root, '.local/share/ull');
   const release = join(install, 'v0.1.0'), bin = join(root, '.local/bin');
   mkdirSync(release, { recursive: true });
@@ -497,7 +496,7 @@ test('managed launcher updates through the installer and uninstalls only ull', t
   const failed = run('-u', { CURL_STATUS: '1' });
   assert.equal(failed.status, 1);
   assert.equal(failed.stdout, '');
-  assert.equal(run('uninstall').status, 0);
+  assert.equal(run('remove').stdout, 'ull  removed\n');
   assert.equal(existsSync(launcher), false);
   assert.equal(existsSync(install), false);
   assert.equal(readFileSync(other, 'utf8'), 'keep');

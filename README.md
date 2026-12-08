@@ -1,5 +1,7 @@
 # ull
 
+![ull in a macOS-style terminal with the Prefix menu open](docs/prefix.png)
+
 A mouse-first terminal companion for the agentic era. Open it beside your coding agent to see what changed, review the work, and step in when needed. No agent integration or configuration required.
 
 - **See changes live.** Follow Git diffs or filesystem changes, even in projects without Git.
@@ -20,7 +22,7 @@ macOS Apple Silicon and glibc-based Linux (x86-64 or ARM64). No `sudo`, Node.js,
 - `ull ~/my-project` opens the specified directory in project mode.
 - `ull ~/my-project/README.md` opens a single file without the project or Changes panels. Edit text and press `Ctrl+S` to save.
 
-Use `ull -u` to update or `ull uninstall` to remove an installation managed by the official installer. These commands do not change source checkouts.
+Use `ull --update` (`-u`) to update or `ull remove` (`-r`) to remove ull. Neither command touches source checkouts.
 
 Click to explore. Press `Ctrl+B` to see the available shortcuts.
 

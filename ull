@@ -2,7 +2,7 @@
 set -eu
 
 usage() {
-  printf '%s\n' 'Usage: ull [directory|file] | --help | --update | uninstall'
+  printf '%s\n' 'Usage: ull [directory|file] | --help | --update | remove'
 }
 
 fail() {
@@ -30,8 +30,8 @@ case "$command" in
       '  ull               Open the current project' \
       '  ull FILE          Open a text file' \
       '  -h, --help        Show help' \
-      '  -u, --update      Update a managed installation' \
-      '  uninstall        Remove a managed installation'
+      '  -u, --update      Get the latest version' \
+      '  -r, remove        Remove ull'
     exit 0
     ;;
 esac
@@ -49,28 +49,34 @@ done
 home=$(CDPATH= cd -P "${launcher%/*}" && pwd -P)
 
 case "$command" in
-  -u|--update|uninstall)
+  -u|--update|-r|remove)
     install=$HOME/.local/share/ull
     bin=$HOME/.local/bin/ull
     [ ! -L "$install" ] && [ -f "$install/.ull-install" ] && [ -L "$bin" ] ||
-      fail 'not a managed installation; use the method you installed ull with'
-    managed=$(CDPATH= cd -P "$install" && pwd -P)
+      fail 'this copy is not from install.sh'
+    install_dir=$(CDPATH= cd -P "$install" && pwd -P)
     version=${home##*/}
-    [ "${home%/*}" = "$managed" ] && [ "$version" != . ] &&
-      [ "$(readlink "$bin")" = "$install/$version/ull" ] ||
-      fail 'not the active managed installation'
-    if [ "$command" = uninstall ]; then
-      rm "$bin"
-      rm -rf "$install"
-      printf '%s\n' 'ull uninstalled.'
-    else
-      script=$(mktemp "${TMPDIR:-/tmp}/ull-install.XXXXXXXX")
-      trap 'rm -f "$script"' EXIT
-      trap 'exit 1' HUP INT TERM
-      curl --proto '=https' --proto-redir '=https' -fsSL https://ull.rcel.xyz/install.sh -o "$script" ||
-        fail 'could not download the installer'
-      sh "$script"
-    fi
+    [ "${home%/*}" = "$install_dir" ] && [ "$(readlink "$bin")" = "$install/$version/ull" ] ||
+      fail 'this copy is not the current installation'
+    case "$command" in
+      -r|remove)
+        rm "$bin"
+        rm -rf "$install"
+        if [ -t 1 ] && [ -z "${NO_COLOR-}" ] && [ "${TERM:-dumb}" != dumb ]; then
+          printf '\033[1;32mull\033[0m  removed\n'
+        else
+          printf 'ull  removed\n'
+        fi
+        ;;
+      *)
+        script=$(mktemp "${TMPDIR:-/tmp}/ull-install.XXXXXXXX")
+        trap 'rm -f "$script"' EXIT
+        trap 'exit 1' HUP INT TERM
+        curl --proto '=https' --proto-redir '=https' -fsSL https://ull.rcel.xyz/install.sh -o "$script" ||
+          fail 'could not download the installer'
+        sh "$script"
+        ;;
+    esac
     exit 0
     ;;
   -*) fail "unknown option: $command; see ull --help" ;;

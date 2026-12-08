@@ -1,0 +1,60 @@
+@font-face {
+  font-family: JetBrains Mono;
+  src: url(fonts/jetbrains-mono.ttf) format('truetype');
+  font-display: swap;
+}
+@font-face {
+  font-family: Atkinson Hyperlegible Next;
+  src: url(fonts/atkinson-next.woff2) format('woff2');
+  font-weight: 200 800;
+  font-display: swap;
+}
+:root {
+  color-scheme: light;
+  --paper: #f7f7f8;
+  --ink: #151516;
+  --rule: #ccccd0;
+  --signal: #ffff00;
+  font: 16px/1.6 'Atkinson Hyperlegible Next', system-ui, sans-serif;
+  letter-spacing: .018em;
+  color: var(--ink);
+  background: var(--paper);
+}
+*, *::before, *::after { box-sizing: border-box; }
+body, p { margin: 0; }
+a { color: inherit; text-underline-offset: .2em; }
+a:hover { text-decoration-thickness: 2px; }
+a:focus-visible { background: var(--signal); color: #151516; }
+:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
+.page { min-height: 100svh; padding-top: 16px; display: grid; grid-template-rows: 1fr auto; }
+main { min-width: 0; display: flex; flex-direction: column; justify-content: center; }
+.screen { overflow: auto; }
+.terminal { min-width: 620px; overflow: hidden; border: 1px solid #45454a; border-radius: 12px; background: #0f1115; }
+.terminal-bar { position: relative; display: grid; place-items: center; height: 36px; border-bottom: 1px solid #101012; background: #29292d; color: #e2e2e5; font: 500 13px/1 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
+.terminal-bar kbd { position: absolute; right: 12px; padding: 3px 6px; border: 1px solid #525258; border-radius: 4px; color: #d3d3d7; font: 11px/1 'JetBrains Mono', monospace; }
+.traffic { position: absolute; left: 13px; display: flex; gap: 7px; }
+.traffic i { width: 11px; height: 11px; border-radius: 50%; background: #45454a; }
+.terminal-body { position: relative; }
+.screen img { display: block; width: 100%; height: auto; }
+.terminal-prompt { position: absolute; inset: 0; padding: 1rem; background: #14171b; color: #e1e6eb; font: .9rem/1.5 'JetBrains Mono', ui-monospace, monospace; }
+.terminal-prompt span:first-child { color: #a4ebd3; }
+.terminal-prompt i { display: inline-block; vertical-align: text-bottom; width: .56em; height: 1.15em; background: #e1e6eb; }
+.screen, .about, footer { width: min(64rem, calc(100% - clamp(32px, 8vw, 96px))); margin-inline: auto; }
+.about { padding-block: 1.1rem; }
+.about p { font-size: 1.05rem; }
+.about p + p { margin-top: .65rem; }
+.install { display: flex; align-items: baseline; flex-wrap: wrap; gap: .3rem .85rem; margin-top: 1rem; font: .83rem/1.65 'JetBrains Mono', ui-monospace, monospace; letter-spacing: normal; }
+.install a { display: inline-flex; align-items: baseline; gap: .55em; overflow-wrap: anywhere; text-decoration: none; }
+.install a[data-copy] { cursor: pointer; }
+.install code { font: inherit; min-width: 0; }
+.copy-icon { display: none; flex: none; align-self: center; width: 1.5rem; height: 1.5rem; place-items: center; opacity: 0; }
+[data-copy] .copy-icon { display: grid; }
+[data-copy]:is(:hover, :focus-visible, .copied) .copy-icon { opacity: 1; }
+.copy-icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; }
+.copy-icon .copy-icon-done, .copied .copy-icon-idle { display: none; }
+.copied .copy-icon-done { display: block; }
+@media (hover: none) { [data-copy] .copy-icon { opacity: 1; } }
+footer { display: flex; gap: 1.5rem; border-top: 1px solid var(--rule); padding-block: .75rem 1.75rem; font-size: .86rem; }
+@media (prefers-color-scheme: dark) {
+  :root { color-scheme: dark; --paper: #151516; --ink: #f7f7f8; --rule: #414147; }
+}

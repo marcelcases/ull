@@ -33,11 +33,11 @@ version=$(printf '%s\n' "$base" | cut -d- -f2)
 printf '%s\n' "$version" > "$work/VERSION"
 launcher=$HOME/.local/bin/ull
 
-sh site/install.sh --no-modify-path
-[ ! -e "$HOME/.bashrc" ]
+installed=$(sh site/install.sh </dev/null)
+printf '%s\n' "$installed" | grep -Fx "ull  installed $version"
 [ "$(readlink "$launcher")" = "$HOME/.local/share/ull/$version/ull" ]
 "$launcher" --help >/dev/null
-"$launcher" --update
+[ "$("$launcher" --update </dev/null)" = "ull  up to date · $version" ]
 [ "$(grep -c 'ull: add user binaries to PATH' "$HOME/.bashrc")" = 1 ]
 
 next=v999.0.0
@@ -49,8 +49,15 @@ printf '%s\n' "$next" > "$work/VERSION"
 if "$launcher" -u; then echo 'An invalid checksum was accepted' >&2; exit 1; fi
 [ "$(readlink "$launcher")" = "$HOME/.local/share/ull/$version/ull" ]
 shasum -a 256 "$archive" > "$work/$next_base.sha256"
-"$launcher" -u
+[ "$("$launcher" -u </dev/null)" = "ull  updated to $next" ]
 [ "$(readlink "$launcher")" = "$HOME/.local/share/ull/$next/ull" ]
 [ "$(grep -c 'ull: add user binaries to PATH' "$HOME/.bashrc")" = 1 ]
-"$launcher" uninstall
+[ "$("$launcher" remove </dev/null)" = 'ull  removed' ]
+[ ! -e "$launcher" ] && [ ! -e "$HOME/.local/share/ull" ]
+
+rm "$HOME/.bashrc" "$HOME/.profile"
+sh site/install.sh --no-modify-path </dev/null >/dev/null
+[ "$("$launcher" --update </dev/null)" = "ull  up to date · $next" ]
+[ ! -e "$HOME/.bashrc" ] && [ ! -e "$HOME/.profile" ]
+[ "$("$launcher" -r </dev/null)" = 'ull  removed' ]
 [ ! -e "$launcher" ] && [ ! -e "$HOME/.local/share/ull" ]
