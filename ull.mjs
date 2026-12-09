@@ -45,7 +45,7 @@ const syntax = {
   symbol: '#f5bc83', 'selector-tag': '#82c6fc', 'selector-class': '#b5efde', 'selector-id': '#b5efde',
 };
 const scrollTrack = '#2c323b', scrollThumb = '#697482';
-const C = { bar: '#202328', canvas: '#16191d', gap: '#0f1115', header: '#23272e', chip: '#444c58', active: '#2c333b', line: '#1d2126', selection: '#25434a', ink: '#e1e6eb', muted: '#a0aab6', mint: '#a4ebd3', warm: '#f2be88', red: '#f2a4a8' };
+const C = { bar: '#232323', canvas: '#191919', gap: '#111111', header: '#272727', chip: '#4b4b4b', active: '#333333', line: '#1d2126', selection: '#25434a', blueSelection: '#365d8a', ink: '#e1e6eb', muted: '#a0aab6', chevron: '#aaaaaa', mint: '#a4ebd3', warm: '#f2be88', red: '#f2a4a8' };
 const target = resolve(process.argv[2] ?? '.');
 let targetInfo;
 try { targetInfo = statSync(target, { throwIfNoEntry: false }); }
@@ -637,13 +637,13 @@ function draw(frame) {
       label(left, y, live ? '▏' : modified ? '•' : ' ', live ? C.mint : modified ? C.warm : C.muted, true, clip, bg);
       if (change) {
         for (const [i, code] of [...prefix.trimEnd()].entries()) label(left + 1 + i, y, code, gitStatusColors[code] ?? C.muted, false, clip, bg);
-      } else label(left + 1, y, prefix, live ? C.mint : color, false, clip, bg);
+      } else label(left + 1, y, prefix, file.folder ? C.chevron : live ? C.mint : color, false, clip, bg);
       const nameClip = inChanges ? box(left, top, rail - 3, end - top) : clip;
       const nameX = left + 1 + widthOf(prefix);
       if (renaming) drawRenameInput(frame, nameX, y, nameClip, bg);
       else label(nameX, y, inChanges ? basename(file.path) : file.name ?? file.path, C.ink, shown || live, nameClip, bg);
       if (inChanges && unreadChange(file)) label(left + rail - 2, y, '●', '#ffffff', true, clip, bg);
-      if (file.folder && frame.graphics) drawFolderChevron(frame, left + widthOf(prefix) - 1, y, expanded.has(file.path), bg, C.muted);
+      if (file.folder && frame.graphics) drawFolderChevron(frame, left + widthOf(prefix) - 1, y, expanded.has(file.path), bg, C.chevron);
     };
     files.slice(treeTop, treeTop + projectRows).forEach((file, i) => {
       const disclosure = file.folder ? frame.graphics ? '  ' : expanded.has(file.path) ? '⌄ ' : '› ' : '';
@@ -743,7 +743,10 @@ function draw(frame) {
   scheduleAge(ageNext);
   const title = basename(name);
   const titleClip = box(mainX, top, titleEnd - mainX, 1);
-  if (title) geometry.viewerTitle = titleClip;
+  if (title) {
+    geometry.viewerTitle = titleClip;
+    geometry.viewerName = box(mainX + 1, top, Math.min(widthOf(display(title)), titleClip.columns - 1), 1);
+  }
   label(mainX + 1, top, title, C.ink, true, titleClip, mainHeader);
   if (showBadge) label(badgeX, top, badge, C.warm, true, mainPane, mainHeader);
   if (doc) {
@@ -1304,13 +1307,15 @@ function click(mouse, frame) {
       if (viewerCrumb) enterProject(resolve('/', viewerCrumb.path));
       return true;
     }
-    if (overViewerTitle(x, y) && inside(geometry.viewerTooltip)) {
+    if (overViewerTitle(x, y) && (inside(geometry.viewerTooltip) || inside(geometry.viewerName))) {
+      const path = viewerCopyPath(view.path);
       if (!columnsView && !singleFile && inProjectScope(view)) {
         stopWheel();
         treeScrolled = false;
+        if (!showHidden && path.split('/').some(part => part.startsWith('.'))) toggleHidden();
         alignTree(view.path);
       }
-      copyPath(frame, viewerCopyPath(view.path));
+      copyPath(frame, path);
       return true;
     }
     if (overTitle && !conflict) {
@@ -1708,9 +1713,9 @@ function drawPathBreadcrumbs(frame, clip, crumbs, x, y) {
   for (const tile of crumbs.tiles) {
     const { rect } = tile;
     const active = tile.enabled && insideRect(rect, x, y);
-    const bg = active ? C.chip : tile.enabled ? C.active : C.header;
+    const bg = active ? C.blueSelection : tile.enabled ? C.active : C.header;
     paint(frame, rect, { bg });
-    label(rect.x, tile.text, active ? C.mint : tile.enabled ? C.ink : C.muted, bg, active);
+    label(rect.x, tile.text, tile.enabled ? C.ink : C.muted, bg, active);
     label(rect.x + rect.columns, '/', C.muted, C.header);
     if (active) hovered = tile.path;
   }
@@ -1800,8 +1805,8 @@ function drawColumns(frame, pane, { items, rows, min, offsets, maxLeft, viewport
         label(x, y, '•', inner, C.warm, bg, true);
       }
       if (entry.folder && insideRect(inner, arrow, y)) {
-        if (frame.graphics) drawFolderChevron(frame, arrow, y, false, bg, C.muted);
-        else label(arrow, y, '›', inner, C.muted, bg);
+        if (frame.graphics) drawFolderChevron(frame, arrow, y, false, bg, C.chevron);
+        else label(arrow, y, '›', inner, C.chevron, bg);
       }
     });
   }
@@ -1834,7 +1839,7 @@ function drawRenameInput(frame, x, y, clip, bg) {
   const to = display(rename.value.slice(0, Math.max(rename.anchor, rename.cursor))).length;
   const draw = (x, value, bg) => text(frame, x, y, truncate(value, Math.max(0, clip.x + clip.columns - x)), { fg: C.ink, bg, bold: true }, clip);
   draw(fieldX, input.slice(skip), bg);
-  if (from < to) draw(fieldX + widthOf(input.slice(skip, from)), input.slice(from, to), '#365d8a');
+  if (from < to) draw(fieldX + widthOf(input.slice(skip, from)), input.slice(from, to), C.blueSelection);
   frame.cursor = { x: fieldX + clamp(caret - hidden, 0, room - 1), y };
 }
 

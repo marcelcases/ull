@@ -17,6 +17,10 @@ curl -fsSL https://ull.rcel.xyz/install.sh | sh
 
 macOS Apple Silicon and glibc-based Linux (x86-64 or ARM64). No `sudo`, Node.js, or npm needed. You can also download from [GitHub Releases](https://github.com/marcelcases/ull/releases).
 
+## Terminal support
+
+[Ghostty](https://ghostty.org/) and [Rex](https://www.superlogical.com/rex) are the recommended terminals for ull. For the best experience, use a terminal with true color, mouse reporting, and the Kitty graphics protocol for icons and rounded corners. Without Kitty graphics, ull uses text fallbacks. Clipboard copying requires OSC 52 support; held-key shortcuts work best with the Kitty keyboard protocol.
+
 ## Quick start
 
 - `ull` and `ull .` open the current directory in project mode; `ull ..` opens its parent. Run `ull -h` for help.

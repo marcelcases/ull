@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.0
+
+- Reveal files from the viewer title, automatically showing hidden entries when needed.
+- Use neutral grays for panels and folder indicators, with blue path highlights.
+- Recommend Ghostty and Rex and document optional terminal protocols.
+
 ## v0.1.9
 
 - Hide dotfiles and dotfolders by default; toggle visibility with `.` in Prefix.

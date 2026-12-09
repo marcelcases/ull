@@ -1,144 +1,144 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 884 357">
-<rect x="0" y="0" width="884" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
-<rect x="0" y="17" width="8.5" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
+<rect x="0" y="0" width="884" height="17" fill="#111111" shape-rendering="crispEdges"/>
+<rect x="0" y="17" width="8.5" height="17" fill="#111111" shape-rendering="crispEdges"/>
 <rect x="8.5" y="17" width="8.5" height="17" fill="#101216" shape-rendering="crispEdges"/>
-<rect x="17" y="17" width="204" height="17" fill="#23272e" shape-rendering="crispEdges"/>
+<rect x="17" y="17" width="204" height="17" fill="#272727" shape-rendering="crispEdges"/>
 <rect x="221" y="17" width="42.5" height="17" fill="#101216" shape-rendering="crispEdges"/>
-<rect x="263.5" y="17" width="17" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
+<rect x="263.5" y="17" width="17" height="17" fill="#111111" shape-rendering="crispEdges"/>
 <rect x="280.5" y="17" width="8.5" height="17" fill="#101216" shape-rendering="crispEdges"/>
-<rect x="289" y="17" width="467.5" height="17" fill="#23272e" shape-rendering="crispEdges"/>
+<rect x="289" y="17" width="467.5" height="17" fill="#272727" shape-rendering="crispEdges"/>
 <rect x="756.5" y="17" width="8.5" height="17" fill="#101216" shape-rendering="crispEdges"/>
-<rect x="765" y="17" width="51" height="17" fill="#444c58" shape-rendering="crispEdges"/>
+<rect x="765" y="17" width="51" height="17" fill="#4b4b4b" shape-rendering="crispEdges"/>
 <rect x="816" y="17" width="8.5" height="17" fill="#101216" shape-rendering="crispEdges"/>
-<rect x="824.5" y="17" width="8.5" height="17" fill="#23272e" shape-rendering="crispEdges"/>
+<rect x="824.5" y="17" width="8.5" height="17" fill="#272727" shape-rendering="crispEdges"/>
 <rect x="833" y="17" width="42.5" height="17" fill="#101216" shape-rendering="crispEdges"/>
-<rect x="875.5" y="17" width="8.5" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
-<image x="8.5" y="17" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAVUlEQVR4nGPgFxT9jw2LS8r9l1VQ+6+oov1fWV0PjhmwKURXhFODtJwyToUYGohRDNcAcgYxiuEa8LkZQwMppoM1gIKOJA2kOAesgRTFoxpGNQwtDQAStaBThgo0DQAAAABJRU5ErkJggg=="/>
-<image x="221" y="17" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAgUlEQVR4nGNQVtf7jw1r61v8N7Vx+2/rGvDfySvsv4tPBBgzoCvU1DP7b+XoA1eAjlE06Jva4VSIoYEYxXANIGcQoxiuAZ+bMTSAQoNYxWANoKAjSQMonEnSgBwpRGkgRfFg1UCyp0kOVpIjjuSkQXLiIyt5k5yByMqiZBUCxBQzAENzD4uGfH39AAAAAElFTkSuQmCC"/>
-<image x="229.5" y="17" width="17" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAL0lEQVR4nGNw8Yn4T0vMMGrB4LPg4bPXKJhc8VELRi0YtWDUgpFtAbXxqAUDbwEAcQR0nIXJEEMAAAAASUVORK5CYII="/>
-<image x="246.5" y="17" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAfUlEQVR4nGNw8Yn4D8JOXmH/bV0D/pvauP3X1rf4r6yuhxUzwDSgYytHn/+aembEa4BhfVM70jSgayJKAwjDnEe0BpCfSNIAwqDQI0kDKMhJ0gCKJ5I0gCKXJA0gPNQ1kOxpkoOV5IgjKWmQnPhISt4kZSCisyjBQoDYYgYAlcEPi1yEI7UAAAAASUVORK5CYII="/>
-<image x="255" y="17" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAVklEQVR4nGNQVtf7D8OKKtr/ZRXU/otLyv3nFxTFihmQNaBrxqYRpwYYlpZTJk0DuiaiNIAwzHlEawD5iSQNMFtI0gAKcpI0gJxFkgYQHtUwqmHoaAAAunGgU3BNxNgAAAAASUVORK5CYII="/>
-<image x="280.5" y="17" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAVUlEQVR4nGPgFxT9jw2LS8r9l1VQ+6+oov1fWV0PjhmwKURXhFODtJwyToUYGohRDNcAcgYxiuEa8LkZQwMppoM1gIKOJA2kOAesgRTFoxpGNQwtDQAStaBThgo0DQAAAABJRU5ErkJggg=="/>
-<image x="756.5" y="17" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAgUlEQVR4nGNQVtf7jw1r61v8N7Vx+2/rGvDfySvsv4tPBBgzoCvU1DP7b+XoA1eAjlE06Jva4VSIoYEYxXANIGcQoxiuAZ+bMTSAQoNYxWANoKAjSQMonEnSgBwpRGkgRfFg1UCyp0kOVpIjjuSkQXLiIyt5k5yByMqiZBUCxBQzAENzD4uGfH39AAAAAElFTkSuQmCC"/>
-<image x="816" y="17" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAfUlEQVR4nGNw8Yn4D8JOXmH/bV0D/pvauP3X1rf4r6yuhxUzwDSgYytHn/+aembEa4BhfVM70jSgayJKAwjDnEe0BpCfSNIAwqDQI0kDKMhJ0gCKJ5I0gCKXJA0gPNQ1kOxpkoOV5IgjKWmQnPhISt4kZSCisyjBQoDYYgYAlcEPi1yEI7UAAAAASUVORK5CYII="/>
-<image x="833" y="17" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAgUlEQVR4nGNQVtf7jw1r61v8N7Vx+2/rGvDfySvsv4tPBBgzoCvU1DP7b+XoA1eAjlE06Jva4VSIoYEYxXANIGcQoxiuAZ+bMTSAQoNYxWANoKAjSQMonEnSgBwpRGkgRfFg1UCyp0kOVpIjjuSkQXLiIyt5k5yByMqiZBUCxBQzAENzD4uGfH39AAAAAElFTkSuQmCC"/>
-<image x="841.5" y="17" width="17" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAPUlEQVR4nGNw8Yn4T0vMMGoByRY8fPYaKyZX3TC3gNhwHmEW0DyZjlow8JE8vCwY+mURTSygeTIdtQAdAwAISAlEmdIoVgAAAABJRU5ErkJggg=="/>
-<image x="858.5" y="17" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAfUlEQVR4nGNw8Yn4D8JOXmH/bV0D/pvauP3X1rf4r6yuhxUzwDSgYytHn/+aembEa4BhfVM70jSgayJKAwjDnEe0BpCfSNIAwqDQI0kDKMhJ0gCKJ5I0gCKXJA0gPNQ1kOxpkoOV5IgjKWmQnPhISt4kZSCisyjBQoDYYgYAlcEPi1yEI7UAAAAASUVORK5CYII="/>
-<image x="867" y="17" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAVklEQVR4nGNQVtf7D8OKKtr/ZRXU/otLyv3nFxTFihmQNaBrxqYRpwYYlpZTJk0DuiaiNIAwzHlEawD5iSQNMFtI0gAKcpI0gJxFkgYQHtUwqmHoaAAAunGgU3BNxNgAAAAASUVORK5CYII="/>
+<rect x="875.5" y="17" width="8.5" height="17" fill="#111111" shape-rendering="crispEdges"/>
+<image x="8.5" y="17" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAVUlEQVR4nGMQFBT8jw1LSkr+V1BQ+K+iovJfXV0djhmwKURXhFODnJwcToUYGohRDNcAcgYxiuEa8LkZQwMppoM1gIKOJA2kOAesgRTFoxpGNQwtDQCddJ0CL63zKgAAAABJRU5ErkJggg=="/>
+<image x="221" y="17" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAfklEQVR4nM2UMQ7AIAhFvY2bLGwuDi6G+5+HBgdjtW34Th3Y3kvwC4QYoz4VEWnOWWut2lpTEekVVjClpKWUAax1E5j5FdwEDzwEa8MDD+Gr502wNLxwFyw6SLCcIWH+FJeAwH8V4EfDscIfB48GPHxH4w0v0NGKHh0Bz5m5ANJcCFdCxkZMAAAAAElFTkSuQmCC"/>
+<image x="229.5" y="17" width="17" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAL0lEQVR4nGPw9vb+T0vMMGrB4LPg4bPXKJhc8VELRi0YtWDUgpFtAbXxqAUDbwEAznNpdLxUWUEAAAAASUVORK5CYII="/>
+<image x="246.5" y="17" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAdElEQVR4nNWUKw4AIQwFuU0dmDoMAkO4/3m6eQJDNtmOXDFykvb1U/beIdZaMeeM3nu01sLMXilHuBljRK01LxzcnQm3lBLEKS8tqCckCKWHBEWOBM0JCRouEsTfBdw0jhUPDq0GXj603uiA0if6+QSyb+YBEKkIV3CQYlsAAAAASUVORK5CYII="/>
+<image x="255" y="17" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAVElEQVR4nO3QOwpAMQhE0WzB0kYsBPe/Qh9TCCEkkCkfpLjlwc/IzOoioty9VLVEZNuYwYp38Ag6M+PAiq4A6vWuAW6iQE+hAF5OAaxFAfTAA/8BH0MrnQLUuGLpAAAAAElFTkSuQmCC"/>
+<image x="280.5" y="17" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAVUlEQVR4nGMQFBT8jw1LSkr+V1BQ+K+iovJfXV0djhmwKURXhFODnJwcToUYGohRDNcAcgYxiuEa8LkZQwMppoM1gIKOJA2kOAesgRTFoxpGNQwtDQCddJ0CL63zKgAAAABJRU5ErkJggg=="/>
+<image x="756.5" y="17" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAfklEQVR4nM2UMQ7AIAhFvY2bLGwuDi6G+5+HBgdjtW34Th3Y3kvwC4QYoz4VEWnOWWut2lpTEekVVjClpKWUAax1E5j5FdwEDzwEa8MDD+Gr502wNLxwFyw6SLCcIWH+FJeAwH8V4EfDscIfB48GPHxH4w0v0NGKHh0Bz5m5ANJcCFdCxkZMAAAAAElFTkSuQmCC"/>
+<image x="816" y="17" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAdElEQVR4nNWUKw4AIQwFuU0dmDoMAkO4/3m6eQJDNtmOXDFykvb1U/beIdZaMeeM3nu01sLMXilHuBljRK01LxzcnQm3lBLEKS8tqCckCKWHBEWOBM0JCRouEsTfBdw0jhUPDq0GXj603uiA0if6+QSyb+YBEKkIV3CQYlsAAAAASUVORK5CYII="/>
+<image x="833" y="17" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAfklEQVR4nM2UMQ7AIAhFvY2bLGwuDi6G+5+HBgdjtW34Th3Y3kvwC4QYoz4VEWnOWWut2lpTEekVVjClpKWUAax1E5j5FdwEDzwEa8MDD+Gr502wNLxwFyw6SLCcIWH+FJeAwH8V4EfDscIfB48GPHxH4w0v0NGKHh0Bz5m5ANJcCFdCxkZMAAAAAElFTkSuQmCC"/>
+<image x="841.5" y="17" width="17" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAPUlEQVR4nGPw9vb+T0vMMGoByRY8fPYaKyZX3TC3gNhwHmEW0DyZjlow8JE8vCwY+mURTSygeTIdtQAdAwDzbfxp44zMEgAAAABJRU5ErkJggg=="/>
+<image x="858.5" y="17" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAdElEQVR4nNWUKw4AIQwFuU0dmDoMAkO4/3m6eQJDNtmOXDFykvb1U/beIdZaMeeM3nu01sLMXilHuBljRK01LxzcnQm3lBLEKS8tqCckCKWHBEWOBM0JCRouEsTfBdw0jhUPDq0GXj603uiA0if6+QSyb+YBEKkIV3CQYlsAAAAASUVORK5CYII="/>
+<image x="867" y="17" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAVElEQVR4nO3QOwpAMQhE0WzB0kYsBPe/Qh9TCCEkkCkfpLjlwc/IzOoioty9VLVEZNuYwYp38Ag6M+PAiq4A6vWuAW6iQE+hAF5OAaxFAfTAA/8BH0MrnQLUuGLpAAAAAElFTkSuQmCC"/>
 <text xml:space="preserve" x="17" y="30" fill="#e1e6eb" font-weight="700" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="68" lengthAdjust="spacingAndGlyphs">forecast</text>
 <text xml:space="preserve" x="289" y="30" fill="#e1e6eb" font-weight="700" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="93.5" lengthAdjust="spacingAndGlyphs">forecast.py</text>
 <text xml:space="preserve" x="484.5" y="30" fill="#e2c08d" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="68" lengthAdjust="spacingAndGlyphs">Modified</text>
 <text xml:space="preserve" x="578" y="30" fill="#a0aab6" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="170" lengthAdjust="spacingAndGlyphs">Last edited just now</text>
 <text xml:space="preserve" x="773.5" y="30" fill="#e1e6eb" font-weight="700" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="34" lengthAdjust="spacingAndGlyphs">Next</text>
-<rect x="0" y="34" width="8.5" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
-<rect x="8.5" y="34" width="8.5" height="17" fill="#16191d" shape-rendering="crispEdges"/>
+<rect x="0" y="34" width="8.5" height="17" fill="#111111" shape-rendering="crispEdges"/>
+<rect x="8.5" y="34" width="8.5" height="17" fill="#191919" shape-rendering="crispEdges"/>
 <rect x="17" y="34" width="8.5" height="17" fill="#101216" shape-rendering="crispEdges"/>
-<rect x="25.5" y="34" width="238" height="17" fill="#16191d" shape-rendering="crispEdges"/>
-<rect x="263.5" y="34" width="17" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
-<rect x="280.5" y="34" width="595" height="17" fill="#16191d" shape-rendering="crispEdges"/>
-<rect x="875.5" y="34" width="8.5" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
-<image x="17" y="34" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAZElEQVR4nGMQk5T9TwpmGNVAMw0KyhpgjEsRsjwDiDFj0VowNrd2xFAMEoPJg9TCNSxYtQ1DE0wxTA6sAZsEiI9NDMXT6Apw2cqAzb0ghdgUYw1WZE9iCwSs8YAvmAdr0hhpGgC9bakEFB4RSAAAAABJRU5ErkJggg=="/>
+<rect x="25.5" y="34" width="238" height="17" fill="#191919" shape-rendering="crispEdges"/>
+<rect x="263.5" y="34" width="17" height="17" fill="#111111" shape-rendering="crispEdges"/>
+<rect x="280.5" y="34" width="595" height="17" fill="#191919" shape-rendering="crispEdges"/>
+<rect x="875.5" y="34" width="8.5" height="17" fill="#111111" shape-rendering="crispEdges"/>
+<image x="17" y="34" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAZElEQVR4nGOQlJT8TwpmGNVAMw3KyspgjEsRsjwDiLFo0SIwtra2xlAMEoPJg9TCNaxatQpDE0wxTA6sAZsEiI9NDMXT6Apw2cqAzb0ghdgUYw1WZE9iCwSs8YAvmAdr0hhpGgDkNKfEI5LhGwAAAABJRU5ErkJggg=="/>
 <text xml:space="preserve" x="34" y="47" fill="#e1e6eb" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="25.5" lengthAdjust="spacingAndGlyphs">src</text>
 <text xml:space="preserve" x="289" y="47" fill="#bc9df8" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="459" lengthAdjust="spacingAndGlyphs">@@ -6,7 +6,10 @@ class ForecastUnavailable(Exception):</text>
-<rect x="0" y="51" width="8.5" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
-<rect x="8.5" y="51" width="255" height="17" fill="#444c58" shape-rendering="crispEdges"/>
-<rect x="263.5" y="51" width="17" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
-<rect x="280.5" y="51" width="595" height="17" fill="#16191d" shape-rendering="crispEdges"/>
-<rect x="875.5" y="51" width="8.5" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
+<rect x="0" y="51" width="8.5" height="17" fill="#111111" shape-rendering="crispEdges"/>
+<rect x="8.5" y="51" width="255" height="17" fill="#4b4b4b" shape-rendering="crispEdges"/>
+<rect x="263.5" y="51" width="17" height="17" fill="#111111" shape-rendering="crispEdges"/>
+<rect x="280.5" y="51" width="595" height="17" fill="#191919" shape-rendering="crispEdges"/>
+<rect x="875.5" y="51" width="8.5" height="17" fill="#111111" shape-rendering="crispEdges"/>
 <text xml:space="preserve" x="8.5" y="64" fill="#a4ebd3" font-weight="700" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="8.5" lengthAdjust="spacingAndGlyphs">▏</text>
 <text xml:space="preserve" x="34" y="64" fill="#e1e6eb" font-weight="700" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="93.5" lengthAdjust="spacingAndGlyphs">forecast.py</text>
 <text xml:space="preserve" x="127.5" y="64" fill="#e1e6eb" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="246.5" lengthAdjust="spacingAndGlyphs">                      6     6</text>
-<rect x="0" y="68" width="8.5" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
-<rect x="8.5" y="68" width="8.5" height="17" fill="#16191d" shape-rendering="crispEdges"/>
+<rect x="0" y="68" width="8.5" height="17" fill="#111111" shape-rendering="crispEdges"/>
+<rect x="8.5" y="68" width="8.5" height="17" fill="#191919" shape-rendering="crispEdges"/>
 <rect x="17" y="68" width="8.5" height="17" fill="#101216" shape-rendering="crispEdges"/>
-<rect x="25.5" y="68" width="238" height="17" fill="#16191d" shape-rendering="crispEdges"/>
-<rect x="263.5" y="68" width="17" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
-<rect x="280.5" y="68" width="595" height="17" fill="#16191d" shape-rendering="crispEdges"/>
-<rect x="875.5" y="68" width="8.5" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
-<image x="17" y="68" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAW0lEQVR4nGMQk5T9TwpmGG4aFJQ1wJgoDSCFMxatBWNza0fiNSxYtQ2vJhQngRQR0oThaUKasIYSPk04gxVdEyz0qKOBJCeR5GmSgpXkiCM5aZCc+MhK3kNUAwDzbLR0u+8zGwAAAABJRU5ErkJggg=="/>
+<rect x="25.5" y="68" width="238" height="17" fill="#191919" shape-rendering="crispEdges"/>
+<rect x="263.5" y="68" width="17" height="17" fill="#111111" shape-rendering="crispEdges"/>
+<rect x="280.5" y="68" width="595" height="17" fill="#191919" shape-rendering="crispEdges"/>
+<rect x="875.5" y="68" width="8.5" height="17" fill="#111111" shape-rendering="crispEdges"/>
+<image x="17" y="68" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAW0lEQVR4nGOQlJT8TwpmGG4alJWVwZgoDSCFixYtAmNra2viNaxatQqvJhQngRQR0oThaUKasIYSPk04gxVdEyz0qKOBJCeR5GmSgpXkiCM5aZCc+MhK3kNUAwAP5bMu79jVNwAAAABJRU5ErkJggg=="/>
 <text xml:space="preserve" x="34" y="81" fill="#e1e6eb" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="340" lengthAdjust="spacingAndGlyphs">tests                            7     7</text>
-<rect x="0" y="85" width="8.5" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
-<rect x="8.5" y="85" width="255" height="17" fill="#16191d" shape-rendering="crispEdges"/>
-<rect x="263.5" y="85" width="17" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
-<rect x="280.5" y="85" width="595" height="17" fill="#16191d" shape-rendering="crispEdges"/>
-<rect x="875.5" y="85" width="8.5" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
+<rect x="0" y="85" width="8.5" height="17" fill="#111111" shape-rendering="crispEdges"/>
+<rect x="8.5" y="85" width="255" height="17" fill="#191919" shape-rendering="crispEdges"/>
+<rect x="263.5" y="85" width="17" height="17" fill="#111111" shape-rendering="crispEdges"/>
+<rect x="280.5" y="85" width="595" height="17" fill="#191919" shape-rendering="crispEdges"/>
+<rect x="875.5" y="85" width="8.5" height="17" fill="#111111" shape-rendering="crispEdges"/>
 <text xml:space="preserve" x="17" y="98" fill="#e1e6eb" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="357" lengthAdjust="spacingAndGlyphs">README.md                          8     8</text>
 <text xml:space="preserve" x="408" y="98" fill="#bc9df8" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="25.5" lengthAdjust="spacingAndGlyphs">def</text>
 <text xml:space="preserve" x="442" y="98" fill="#82c6fc" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="68" lengthAdjust="spacingAndGlyphs">forecast</text>
 <text xml:space="preserve" x="510" y="98" fill="#e1e6eb" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="161.5" lengthAdjust="spacingAndGlyphs">(client, location):</text>
-<rect x="0" y="102" width="8.5" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
-<rect x="8.5" y="102" width="255" height="17" fill="#16191d" shape-rendering="crispEdges"/>
-<rect x="263.5" y="102" width="17" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
+<rect x="0" y="102" width="8.5" height="17" fill="#111111" shape-rendering="crispEdges"/>
+<rect x="8.5" y="102" width="255" height="17" fill="#191919" shape-rendering="crispEdges"/>
+<rect x="263.5" y="102" width="17" height="17" fill="#111111" shape-rendering="crispEdges"/>
 <rect x="280.5" y="102" width="161.5" height="17" fill="#2b1d22" shape-rendering="crispEdges"/>
 <rect x="442" y="102" width="263.5" height="17" fill="#583340" shape-rendering="crispEdges"/>
 <rect x="705.5" y="102" width="161.5" height="17" fill="#2b1d22" shape-rendering="crispEdges"/>
-<rect x="867" y="102" width="8.5" height="17" fill="#16191d" shape-rendering="crispEdges"/>
-<rect x="875.5" y="102" width="8.5" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
+<rect x="867" y="102" width="8.5" height="17" fill="#191919" shape-rendering="crispEdges"/>
+<rect x="875.5" y="102" width="8.5" height="17" fill="#111111" shape-rendering="crispEdges"/>
 <text xml:space="preserve" x="280.5" y="115" fill="#a0aab6" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="110.5" lengthAdjust="spacingAndGlyphs">    9       −</text>
 <text xml:space="preserve" x="408" y="115" fill="#f2a4a8" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="297.5" lengthAdjust="spacingAndGlyphs">    response = client.get(location)</text>
-<rect x="0" y="119" width="8.5" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
-<rect x="8.5" y="119" width="255" height="17" fill="#16191d" shape-rendering="crispEdges"/>
-<rect x="263.5" y="119" width="17" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
+<rect x="0" y="119" width="8.5" height="17" fill="#111111" shape-rendering="crispEdges"/>
+<rect x="8.5" y="119" width="255" height="17" fill="#191919" shape-rendering="crispEdges"/>
+<rect x="263.5" y="119" width="17" height="17" fill="#111111" shape-rendering="crispEdges"/>
 <rect x="280.5" y="119" width="161.5" height="17" fill="#122721" shape-rendering="crispEdges"/>
 <rect x="442" y="119" width="34" height="17" fill="#285348" shape-rendering="crispEdges"/>
 <rect x="476" y="119" width="391" height="17" fill="#122721" shape-rendering="crispEdges"/>
-<rect x="867" y="119" width="8.5" height="17" fill="#16191d" shape-rendering="crispEdges"/>
-<rect x="875.5" y="119" width="8.5" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
+<rect x="867" y="119" width="8.5" height="17" fill="#191919" shape-rendering="crispEdges"/>
+<rect x="875.5" y="119" width="8.5" height="17" fill="#111111" shape-rendering="crispEdges"/>
 <text xml:space="preserve" x="280.5" y="132" fill="#a4ebd3" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="110.5" lengthAdjust="spacingAndGlyphs">          9 +</text>
 <text xml:space="preserve" x="442" y="132" fill="#bc9df8" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="25.5" lengthAdjust="spacingAndGlyphs">try</text>
 <text xml:space="preserve" x="467.5" y="132" fill="#a4ebd3" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="8.5" lengthAdjust="spacingAndGlyphs">:</text>
-<rect x="0" y="136" width="8.5" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
-<rect x="8.5" y="136" width="255" height="17" fill="#16191d" shape-rendering="crispEdges"/>
-<rect x="263.5" y="136" width="17" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
+<rect x="0" y="136" width="8.5" height="17" fill="#111111" shape-rendering="crispEdges"/>
+<rect x="8.5" y="136" width="255" height="17" fill="#191919" shape-rendering="crispEdges"/>
+<rect x="263.5" y="136" width="17" height="17" fill="#111111" shape-rendering="crispEdges"/>
 <rect x="280.5" y="136" width="586.5" height="17" fill="#122721" shape-rendering="crispEdges"/>
-<rect x="867" y="136" width="8.5" height="17" fill="#16191d" shape-rendering="crispEdges"/>
-<rect x="875.5" y="136" width="8.5" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
+<rect x="867" y="136" width="8.5" height="17" fill="#191919" shape-rendering="crispEdges"/>
+<rect x="875.5" y="136" width="8.5" height="17" fill="#111111" shape-rendering="crispEdges"/>
 <text xml:space="preserve" x="280.5" y="149" fill="#a4ebd3" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="110.5" lengthAdjust="spacingAndGlyphs">         10 +</text>
 <text xml:space="preserve" x="408" y="149" fill="#a4ebd3" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="408" lengthAdjust="spacingAndGlyphs">        response = client.get(location, timeout=</text>
 <text xml:space="preserve" x="816" y="149" fill="#f5bc83" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="8.5" lengthAdjust="spacingAndGlyphs">5</text>
 <text xml:space="preserve" x="824.5" y="149" fill="#a4ebd3" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="8.5" lengthAdjust="spacingAndGlyphs">)</text>
-<rect x="0" y="153" width="8.5" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
+<rect x="0" y="153" width="8.5" height="17" fill="#111111" shape-rendering="crispEdges"/>
 <rect x="8.5" y="153" width="8.5" height="17" fill="#101216" shape-rendering="crispEdges"/>
-<rect x="17" y="153" width="238" height="17" fill="#16191d" shape-rendering="crispEdges"/>
+<rect x="17" y="153" width="238" height="17" fill="#191919" shape-rendering="crispEdges"/>
 <rect x="255" y="153" width="8.5" height="17" fill="#101216" shape-rendering="crispEdges"/>
-<rect x="263.5" y="153" width="17" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
+<rect x="263.5" y="153" width="17" height="17" fill="#111111" shape-rendering="crispEdges"/>
 <rect x="280.5" y="153" width="586.5" height="17" fill="#122721" shape-rendering="crispEdges"/>
-<rect x="867" y="153" width="8.5" height="17" fill="#16191d" shape-rendering="crispEdges"/>
-<rect x="875.5" y="153" width="8.5" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
-<image x="8.5" y="153" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAATUlEQVR4nGMQk5T9TwpmGNUwqmHoaBCVkCFNg4iYFGkahEQkSNPALyj6nxRngTWQYgtYAwgLE+kXuAZiNaFogDkPn58wNCBrBAU5umYAA+9ygw3BaIgAAAAASUVORK5CYII="/>
-<image x="255" y="153" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAATklEQVR4nGMQk5T9TwpmGNUwqmF4ahCVkCFNg4iYFGkahEQkiNcAcg6/oCjxGkCmE61BGOh2kGKiNCArxqsB5GaYM3BqACkCBR02hTAMAD1rcoMmskjcAAAAAElFTkSuQmCC"/>
+<rect x="867" y="153" width="8.5" height="17" fill="#191919" shape-rendering="crispEdges"/>
+<rect x="875.5" y="153" width="8.5" height="17" fill="#111111" shape-rendering="crispEdges"/>
+<image x="8.5" y="153" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAATElEQVR4nGOQlJT8TwpmGNUwqmHoaJCQkCBNg5iYGGkaRERESNMgKCj4nxRngTWQYgtYAwgT6xe4BmI1oWiAOQ+fnzA0IGsE2YiuGQBps3FMe1WznAAAAABJRU5ErkJggg=="/>
+<image x="255" y="153" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAATElEQVR4nO3OMQoAMAgDwH5BENH/P7Qlg9ChLXEtDtlyISMiZiWjQYM/gbvXgJnVgKryAHdEhAdYpwG+o0yBvfwE+Jw3rgAlLJ6KmQWly3FMplv+9gAAAABJRU5ErkJggg=="/>
 <text xml:space="preserve" x="280.5" y="166" fill="#a4ebd3" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="110.5" lengthAdjust="spacingAndGlyphs">         11 +</text>
 <text xml:space="preserve" x="442" y="166" fill="#bc9df8" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="51" lengthAdjust="spacingAndGlyphs">except</text>
 <text xml:space="preserve" x="493" y="166" fill="#a4ebd3" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="76.5" lengthAdjust="spacingAndGlyphs"> URLError</text>
 <text xml:space="preserve" x="578" y="166" fill="#bc9df8" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="17" lengthAdjust="spacingAndGlyphs">as</text>
 <text xml:space="preserve" x="595" y="166" fill="#a4ebd3" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="59.5" lengthAdjust="spacingAndGlyphs"> error:</text>
-<rect x="0" y="170" width="280.5" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
+<rect x="0" y="170" width="280.5" height="17" fill="#111111" shape-rendering="crispEdges"/>
 <rect x="280.5" y="170" width="586.5" height="17" fill="#122721" shape-rendering="crispEdges"/>
-<rect x="867" y="170" width="8.5" height="17" fill="#16191d" shape-rendering="crispEdges"/>
-<rect x="875.5" y="170" width="8.5" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
+<rect x="867" y="170" width="8.5" height="17" fill="#191919" shape-rendering="crispEdges"/>
+<rect x="875.5" y="170" width="8.5" height="17" fill="#111111" shape-rendering="crispEdges"/>
 <text xml:space="preserve" x="280.5" y="183" fill="#a4ebd3" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="110.5" lengthAdjust="spacingAndGlyphs">         12 +</text>
 <text xml:space="preserve" x="476" y="183" fill="#bc9df8" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="42.5" lengthAdjust="spacingAndGlyphs">raise</text>
 <text xml:space="preserve" x="518.5" y="183" fill="#a4ebd3" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="170" lengthAdjust="spacingAndGlyphs"> ForecastUnavailable</text>
 <text xml:space="preserve" x="697" y="183" fill="#bc9df8" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="34" lengthAdjust="spacingAndGlyphs">from</text>
 <text xml:space="preserve" x="731" y="183" fill="#a4ebd3" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="51" lengthAdjust="spacingAndGlyphs"> error</text>
-<rect x="0" y="187" width="8.5" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
+<rect x="0" y="187" width="8.5" height="17" fill="#111111" shape-rendering="crispEdges"/>
 <rect x="8.5" y="187" width="8.5" height="17" fill="#101216" shape-rendering="crispEdges"/>
-<rect x="17" y="187" width="170" height="17" fill="#23272e" shape-rendering="crispEdges"/>
+<rect x="17" y="187" width="170" height="17" fill="#272727" shape-rendering="crispEdges"/>
 <rect x="187" y="187" width="8.5" height="17" fill="#101216" shape-rendering="crispEdges"/>
-<rect x="195.5" y="187" width="8.5" height="17" fill="#444c58" shape-rendering="crispEdges"/>
+<rect x="195.5" y="187" width="8.5" height="17" fill="#4b4b4b" shape-rendering="crispEdges"/>
 <rect x="204" y="187" width="8.5" height="17" fill="#101216" shape-rendering="crispEdges"/>
-<rect x="212.5" y="187" width="8.5" height="17" fill="#23272e" shape-rendering="crispEdges"/>
+<rect x="212.5" y="187" width="8.5" height="17" fill="#272727" shape-rendering="crispEdges"/>
 <rect x="221" y="187" width="42.5" height="17" fill="#101216" shape-rendering="crispEdges"/>
-<rect x="263.5" y="187" width="17" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
-<rect x="280.5" y="187" width="595" height="17" fill="#16191d" shape-rendering="crispEdges"/>
-<rect x="875.5" y="187" width="8.5" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
-<image x="8.5" y="187" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAVUlEQVR4nGPgFxT9jw2LS8r9l1VQ+6+oov1fWV0PjhmwKURXhFODtJwyToUYGohRDNcAcgYxiuEa8LkZQwMppoM1gIKOJA2kOAesgRTFoxpGNQwtDQAStaBThgo0DQAAAABJRU5ErkJggg=="/>
-<image x="187" y="187" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAgUlEQVR4nGNQVtf7jw1r61v8N7Vx+2/rGvDfySvsv4tPBBgzoCvU1DP7b+XoA1eAjlE06Jva4VSIoYEYxXANIGcQoxiuAZ+bMTSAQoNYxWANoKAjSQMonEnSgBwpRGkgRfFg1UCyp0kOVpIjjuSkQXLiIyt5k5yByMqiZBUCxBQzAENzD4uGfH39AAAAAElFTkSuQmCC"/>
-<image x="204" y="187" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAfUlEQVR4nGNw8Yn4D8JOXmH/bV0D/pvauP3X1rf4r6yuhxUzwDSgYytHn/+aembEa4BhfVM70jSgayJKAwjDnEe0BpCfSNIAwqDQI0kDKMhJ0gCKJ5I0gCKXJA0gPNQ1kOxpkoOV5IgjKWmQnPhISt4kZSCisyjBQoDYYgYAlcEPi1yEI7UAAAAASUVORK5CYII="/>
-<image x="221" y="187" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAgUlEQVR4nGNQVtf7jw1r61v8N7Vx+2/rGvDfySvsv4tPBBgzoCvU1DP7b+XoA1eAjlE06Jva4VSIoYEYxXANIGcQoxiuAZ+bMTSAQoNYxWANoKAjSQMonEnSgBwpRGkgRfFg1UCyp0kOVpIjjuSkQXLiIyt5k5yByMqiZBUCxBQzAENzD4uGfH39AAAAAElFTkSuQmCC"/>
-<image x="229.5" y="187" width="17" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAZ0lEQVR4nGNw8Yn4T0vMMGrB4LKgvm3C/yu37v9/+Ow1WRikF2QGTgsoMRzZkoGzgOZBRNdURKxvsLmaKAtICSr0cB8cFtA8iGgeyfh8Q8jVJFuALajwhfvgs4DmQUTzSB61gKYWAAA9kzjYuNu20gAAAABJRU5ErkJggg=="/>
-<image x="246.5" y="187" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAfUlEQVR4nGNw8Yn4D8JOXmH/bV0D/pvauP3X1rf4r6yuhxUzwDSgYytHn/+aembEa4BhfVM70jSgayJKAwjDnEe0BpCfSNIAwqDQI0kDKMhJ0gCKJ5I0gCKXJA0gPNQ1kOxpkoOV5IgjKWmQnPhISt4kZSCisyjBQoDYYgYAlcEPi1yEI7UAAAAASUVORK5CYII="/>
-<image x="255" y="187" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAVklEQVR4nGNQVtf7D8OKKtr/ZRXU/otLyv3nFxTFihmQNaBrxqYRpwYYlpZTJk0DuiaiNIAwzHlEawD5iSQNMFtI0gAKcpI0gJxFkgYQHtUwqmHoaAAAunGgU3BNxNgAAAAASUVORK5CYII="/>
+<rect x="263.5" y="187" width="17" height="17" fill="#111111" shape-rendering="crispEdges"/>
+<rect x="280.5" y="187" width="595" height="17" fill="#191919" shape-rendering="crispEdges"/>
+<rect x="875.5" y="187" width="8.5" height="17" fill="#111111" shape-rendering="crispEdges"/>
+<image x="8.5" y="187" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAVUlEQVR4nGMQFBT8jw1LSkr+V1BQ+K+iovJfXV0djhmwKURXhFODnJwcToUYGohRDNcAcgYxiuEa8LkZQwMppoM1gIKOJA2kOAesgRTFoxpGNQwtDQCddJ0CL63zKgAAAABJRU5ErkJggg=="/>
+<image x="187" y="187" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAfklEQVR4nM2UMQ7AIAhFvY2bLGwuDi6G+5+HBgdjtW34Th3Y3kvwC4QYoz4VEWnOWWut2lpTEekVVjClpKWUAax1E5j5FdwEDzwEa8MDD+Gr502wNLxwFyw6SLCcIWH+FJeAwH8V4EfDscIfB48GPHxH4w0v0NGKHh0Bz5m5ANJcCFdCxkZMAAAAAElFTkSuQmCC"/>
+<image x="204" y="187" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAdElEQVR4nNWUKw4AIQwFuU0dmDoMAkO4/3m6eQJDNtmOXDFykvb1U/beIdZaMeeM3nu01sLMXilHuBljRK01LxzcnQm3lBLEKS8tqCckCKWHBEWOBM0JCRouEsTfBdw0jhUPDq0GXj603uiA0if6+QSyb+YBEKkIV3CQYlsAAAAASUVORK5CYII="/>
+<image x="221" y="187" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAfklEQVR4nM2UMQ7AIAhFvY2bLGwuDi6G+5+HBgdjtW34Th3Y3kvwC4QYoz4VEWnOWWut2lpTEekVVjClpKWUAax1E5j5FdwEDzwEa8MDD+Gr502wNLxwFyw6SLCcIWH+FJeAwH8V4EfDscIfB48GPHxH4w0v0NGKHh0Bz5m5ANJcCFdCxkZMAAAAAElFTkSuQmCC"/>
+<image x="229.5" y="187" width="17" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAZklEQVR4nGPw9vb+T0vMMGrB4LKgpa3j/9Wb9/4/fPaaLAzSCzIDpwWUGI5sycBZQPMgomsqItY32FxNlAWkBBV6uA8OC2geRDSPZHy+IeRqki3AFlT4wn3wWUDzIKJ5JI9aQFMLAA0NLMxl8L9+AAAAAElFTkSuQmCC"/>
+<image x="246.5" y="187" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAdElEQVR4nNWUKw4AIQwFuU0dmDoMAkO4/3m6eQJDNtmOXDFykvb1U/beIdZaMeeM3nu01sLMXilHuBljRK01LxzcnQm3lBLEKS8tqCckCKWHBEWOBM0JCRouEsTfBdw0jhUPDq0GXj603uiA0if6+QSyb+YBEKkIV3CQYlsAAAAASUVORK5CYII="/>
+<image x="255" y="187" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAVElEQVR4nO3QOwpAMQhE0WzB0kYsBPe/Qh9TCCEkkCkfpLjlwc/IzOoioty9VLVEZNuYwYp38Ag6M+PAiq4A6vWuAW6iQE+hAF5OAaxFAfTAA/8BH0MrnQLUuGLpAAAAAElFTkSuQmCC"/>
 <text xml:space="preserve" x="17" y="200" fill="#e1e6eb" font-weight="700" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="59.5" lengthAdjust="spacingAndGlyphs">Changes</text>
 <text xml:space="preserve" x="93.5" y="200" fill="#a0aab6" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="34" lengthAdjust="spacingAndGlyphs">main</text>
 <text xml:space="preserve" x="195.5" y="200" fill="#e1e6eb" font-weight="700" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="8.5" lengthAdjust="spacingAndGlyphs">2</text>
@@ -147,66 +147,66 @@
 <text xml:space="preserve" x="493" y="200" fill="#e1e6eb" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="144.5" lengthAdjust="spacingAndGlyphs"> response.json()[</text>
 <text xml:space="preserve" x="637.5" y="200" fill="#9ddbaf" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="85" lengthAdjust="spacingAndGlyphs">&quot;forecast&quot;</text>
 <text xml:space="preserve" x="722.5" y="200" fill="#e1e6eb" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="8.5" lengthAdjust="spacingAndGlyphs">]</text>
-<rect x="0" y="204" width="8.5" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
-<rect x="8.5" y="204" width="255" height="17" fill="#444c58" shape-rendering="crispEdges"/>
-<rect x="263.5" y="204" width="17" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
-<rect x="280.5" y="204" width="595" height="17" fill="#16191d" shape-rendering="crispEdges"/>
-<rect x="875.5" y="204" width="8.5" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
+<rect x="0" y="204" width="8.5" height="17" fill="#111111" shape-rendering="crispEdges"/>
+<rect x="8.5" y="204" width="255" height="17" fill="#4b4b4b" shape-rendering="crispEdges"/>
+<rect x="263.5" y="204" width="17" height="17" fill="#111111" shape-rendering="crispEdges"/>
+<rect x="280.5" y="204" width="595" height="17" fill="#191919" shape-rendering="crispEdges"/>
+<rect x="875.5" y="204" width="8.5" height="17" fill="#111111" shape-rendering="crispEdges"/>
 <text xml:space="preserve" x="8.5" y="217" fill="#a4ebd3" font-weight="700" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="8.5" lengthAdjust="spacingAndGlyphs">▏</text>
 <text xml:space="preserve" x="17" y="217" fill="#e2c08d" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="8.5" lengthAdjust="spacingAndGlyphs">M</text>
 <text xml:space="preserve" x="34" y="217" fill="#e1e6eb" font-weight="700" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="93.5" lengthAdjust="spacingAndGlyphs">forecast.py</text>
 <text xml:space="preserve" x="127.5" y="217" fill="#e1e6eb" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="246.5" lengthAdjust="spacingAndGlyphs">                     11    14</text>
-<rect x="0" y="221" width="8.5" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
-<rect x="8.5" y="221" width="255" height="17" fill="#444c58" shape-rendering="crispEdges"/>
-<rect x="263.5" y="221" width="17" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
-<rect x="280.5" y="221" width="595" height="17" fill="#16191d" shape-rendering="crispEdges"/>
-<rect x="875.5" y="221" width="8.5" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
+<rect x="0" y="221" width="8.5" height="17" fill="#111111" shape-rendering="crispEdges"/>
+<rect x="8.5" y="221" width="255" height="17" fill="#4b4b4b" shape-rendering="crispEdges"/>
+<rect x="263.5" y="221" width="17" height="17" fill="#111111" shape-rendering="crispEdges"/>
+<rect x="280.5" y="221" width="595" height="17" fill="#191919" shape-rendering="crispEdges"/>
+<rect x="875.5" y="221" width="8.5" height="17" fill="#111111" shape-rendering="crispEdges"/>
 <text xml:space="preserve" x="8.5" y="234" fill="#a4ebd3" font-weight="700" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="8.5" lengthAdjust="spacingAndGlyphs">▏</text>
 <text xml:space="preserve" x="17" y="234" fill="#e2c08d" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="8.5" lengthAdjust="spacingAndGlyphs">M</text>
 <text xml:space="preserve" x="34" y="234" fill="#e1e6eb" font-weight="700" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="136" lengthAdjust="spacingAndGlyphs">test_forecast.py</text>
 <text xml:space="preserve" x="246.5" y="234" fill="#ffffff" font-weight="700" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="8.5" lengthAdjust="spacingAndGlyphs">●</text>
 <text xml:space="preserve" x="255" y="234" fill="#e1e6eb" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="119" lengthAdjust="spacingAndGlyphs">      12    15</text>
-<rect x="0" y="238" width="8.5" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
-<rect x="8.5" y="238" width="255" height="17" fill="#16191d" shape-rendering="crispEdges"/>
-<rect x="263.5" y="238" width="17" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
-<rect x="280.5" y="238" width="595" height="17" fill="#16191d" shape-rendering="crispEdges"/>
-<rect x="875.5" y="238" width="8.5" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
-<rect x="0" y="255" width="8.5" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
-<rect x="8.5" y="255" width="255" height="17" fill="#16191d" shape-rendering="crispEdges"/>
-<rect x="263.5" y="255" width="17" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
-<rect x="280.5" y="255" width="595" height="17" fill="#16191d" shape-rendering="crispEdges"/>
-<rect x="875.5" y="255" width="8.5" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
-<rect x="0" y="272" width="8.5" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
-<rect x="8.5" y="272" width="255" height="17" fill="#16191d" shape-rendering="crispEdges"/>
-<rect x="263.5" y="272" width="17" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
-<rect x="280.5" y="272" width="595" height="17" fill="#16191d" shape-rendering="crispEdges"/>
-<rect x="875.5" y="272" width="8.5" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
-<rect x="0" y="289" width="8.5" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
-<rect x="8.5" y="289" width="255" height="17" fill="#16191d" shape-rendering="crispEdges"/>
-<rect x="263.5" y="289" width="17" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
-<rect x="280.5" y="289" width="595" height="17" fill="#16191d" shape-rendering="crispEdges"/>
-<rect x="875.5" y="289" width="8.5" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
-<rect x="0" y="306" width="8.5" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
-<rect x="8.5" y="306" width="255" height="17" fill="#16191d" shape-rendering="crispEdges"/>
-<rect x="263.5" y="306" width="17" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
-<rect x="280.5" y="306" width="595" height="17" fill="#16191d" shape-rendering="crispEdges"/>
-<rect x="875.5" y="306" width="8.5" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
-<rect x="0" y="323" width="8.5" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
-<rect x="8.5" y="323" width="255" height="17" fill="#16191d" shape-rendering="crispEdges"/>
-<rect x="263.5" y="323" width="17" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
-<rect x="280.5" y="323" width="595" height="17" fill="#16191d" shape-rendering="crispEdges"/>
-<rect x="875.5" y="323" width="8.5" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
-<rect x="0" y="340" width="8.5" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
+<rect x="0" y="238" width="8.5" height="17" fill="#111111" shape-rendering="crispEdges"/>
+<rect x="8.5" y="238" width="255" height="17" fill="#191919" shape-rendering="crispEdges"/>
+<rect x="263.5" y="238" width="17" height="17" fill="#111111" shape-rendering="crispEdges"/>
+<rect x="280.5" y="238" width="595" height="17" fill="#191919" shape-rendering="crispEdges"/>
+<rect x="875.5" y="238" width="8.5" height="17" fill="#111111" shape-rendering="crispEdges"/>
+<rect x="0" y="255" width="8.5" height="17" fill="#111111" shape-rendering="crispEdges"/>
+<rect x="8.5" y="255" width="255" height="17" fill="#191919" shape-rendering="crispEdges"/>
+<rect x="263.5" y="255" width="17" height="17" fill="#111111" shape-rendering="crispEdges"/>
+<rect x="280.5" y="255" width="595" height="17" fill="#191919" shape-rendering="crispEdges"/>
+<rect x="875.5" y="255" width="8.5" height="17" fill="#111111" shape-rendering="crispEdges"/>
+<rect x="0" y="272" width="8.5" height="17" fill="#111111" shape-rendering="crispEdges"/>
+<rect x="8.5" y="272" width="255" height="17" fill="#191919" shape-rendering="crispEdges"/>
+<rect x="263.5" y="272" width="17" height="17" fill="#111111" shape-rendering="crispEdges"/>
+<rect x="280.5" y="272" width="595" height="17" fill="#191919" shape-rendering="crispEdges"/>
+<rect x="875.5" y="272" width="8.5" height="17" fill="#111111" shape-rendering="crispEdges"/>
+<rect x="0" y="289" width="8.5" height="17" fill="#111111" shape-rendering="crispEdges"/>
+<rect x="8.5" y="289" width="255" height="17" fill="#191919" shape-rendering="crispEdges"/>
+<rect x="263.5" y="289" width="17" height="17" fill="#111111" shape-rendering="crispEdges"/>
+<rect x="280.5" y="289" width="595" height="17" fill="#191919" shape-rendering="crispEdges"/>
+<rect x="875.5" y="289" width="8.5" height="17" fill="#111111" shape-rendering="crispEdges"/>
+<rect x="0" y="306" width="8.5" height="17" fill="#111111" shape-rendering="crispEdges"/>
+<rect x="8.5" y="306" width="255" height="17" fill="#191919" shape-rendering="crispEdges"/>
+<rect x="263.5" y="306" width="17" height="17" fill="#111111" shape-rendering="crispEdges"/>
+<rect x="280.5" y="306" width="595" height="17" fill="#191919" shape-rendering="crispEdges"/>
+<rect x="875.5" y="306" width="8.5" height="17" fill="#111111" shape-rendering="crispEdges"/>
+<rect x="0" y="323" width="8.5" height="17" fill="#111111" shape-rendering="crispEdges"/>
+<rect x="8.5" y="323" width="255" height="17" fill="#191919" shape-rendering="crispEdges"/>
+<rect x="263.5" y="323" width="17" height="17" fill="#111111" shape-rendering="crispEdges"/>
+<rect x="280.5" y="323" width="595" height="17" fill="#191919" shape-rendering="crispEdges"/>
+<rect x="875.5" y="323" width="8.5" height="17" fill="#111111" shape-rendering="crispEdges"/>
+<rect x="0" y="340" width="8.5" height="17" fill="#111111" shape-rendering="crispEdges"/>
 <rect x="8.5" y="340" width="8.5" height="17" fill="#101216" shape-rendering="crispEdges"/>
-<rect x="17" y="340" width="238" height="17" fill="#16191d" shape-rendering="crispEdges"/>
+<rect x="17" y="340" width="238" height="17" fill="#191919" shape-rendering="crispEdges"/>
 <rect x="255" y="340" width="8.5" height="17" fill="#101216" shape-rendering="crispEdges"/>
-<rect x="263.5" y="340" width="17" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
+<rect x="263.5" y="340" width="17" height="17" fill="#111111" shape-rendering="crispEdges"/>
 <rect x="280.5" y="340" width="8.5" height="17" fill="#101216" shape-rendering="crispEdges"/>
-<rect x="289" y="340" width="578" height="17" fill="#16191d" shape-rendering="crispEdges"/>
+<rect x="289" y="340" width="578" height="17" fill="#191919" shape-rendering="crispEdges"/>
 <rect x="867" y="340" width="8.5" height="17" fill="#101216" shape-rendering="crispEdges"/>
-<rect x="875.5" y="340" width="8.5" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
-<image x="8.5" y="340" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAATUlEQVR4nGMQk5T9TwpmGNUwqmHoaBCVkCFNg4iYFGkahEQkSNPALyj6nxRngTWQYgtYAwgLE+kXuAZiNaFogDkPn58wNCBrBAU5umYAA+9ygw3BaIgAAAAASUVORK5CYII="/>
-<image x="255" y="340" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAATklEQVR4nGMQk5T9TwpmGNUwqmF4ahCVkCFNg4iYFGkahEQkiNcAcg6/oCjxGkCmE61BGOh2kGKiNCArxqsB5GaYM3BqACkCBR02hTAMAD1rcoMmskjcAAAAAElFTkSuQmCC"/>
-<image x="280.5" y="340" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAATUlEQVR4nGMQk5T9TwpmGNUwqmHoaBCVkCFNg4iYFGkahEQkSNPALyj6nxRngTWQYgtYAwgLE+kXuAZiNaFogDkPn58wNCBrBAU5umYAA+9ygw3BaIgAAAAASUVORK5CYII="/>
-<image x="867" y="340" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAATklEQVR4nGMQk5T9TwpmGNUwqmF4ahCVkCFNg4iYFGkahEQkiNcAcg6/oCjxGkCmE61BGOh2kGKiNCArxqsB5GaYM3BqACkCBR02hTAMAD1rcoMmskjcAAAAAElFTkSuQmCC"/>
+<rect x="875.5" y="340" width="8.5" height="17" fill="#111111" shape-rendering="crispEdges"/>
+<image x="8.5" y="340" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAATElEQVR4nGOQlJT8TwpmGNUwqmHoaJCQkCBNg5iYGGkaRERESNMgKCj4nxRngTWQYgtYAwgT6xe4BmI1oWiAOQ+fnzA0IGsE2YiuGQBps3FMe1WznAAAAABJRU5ErkJggg=="/>
+<image x="255" y="340" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAATElEQVR4nO3OMQoAMAgDwH5BENH/P7Qlg9ChLXEtDtlyISMiZiWjQYM/gbvXgJnVgKryAHdEhAdYpwG+o0yBvfwE+Jw3rgAlLJ6KmQWly3FMplv+9gAAAABJRU5ErkJggg=="/>
+<image x="280.5" y="340" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAATElEQVR4nGOQlJT8TwpmGNUwqmHoaJCQkCBNg5iYGGkaRERESNMgKCj4nxRngTWQYgtYAwgT6xe4BmI1oWiAOQ+fnzA0IGsE2YiuGQBps3FMe1WznAAAAABJRU5ErkJggg=="/>
+<image x="867" y="340" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAATElEQVR4nO3OMQoAMAgDwH5BENH/P7Qlg9ChLXEtDtlyISMiZiWjQYM/gbvXgJnVgKryAHdEhAdYpwG+o0yBvfwE+Jw3rgAlLJ6KmQWly3FMplv+9gAAAABJRU5ErkJggg=="/>
 </svg>
