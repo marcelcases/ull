@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.1.9
+
+- Hide dotfiles and dotfolders by default; toggle visibility with `.` in Prefix.
+- Hold `N` or `Shift+N` in Prefix to repeat search navigation.
+
 ## v0.1.8
 
 - Navigate through clickable path segments with Ctrl or Option.

@@ -7,12 +7,26 @@ import { dirname, join } from 'node:path';
 import { createKeyReader, createTestApp, text } from 'tui';
 import { drawCorners, drawFilterIcon } from './corners.mjs';
 import { edit, indexAt, readDocument, syncDocument, saveDocument, SaveConflict, redo, reindent, selectWord, selectLine, gotoLine, moveSelection, nextWord, previousWord } from './editor.mjs';
-import { projectPathLabel, scanProject, git, diff, parseStatus, gitStatusLabel } from './project.mjs';
+import { projectPathLabel, scanProject, git, diff, parseStatus, gitStatusLabel, tree } from './project.mjs';
 import { groupChanges, sortChanges, parsePatch, visiblePatch, createInbox, createLocalChanges } from './review.mjs';
 import { lastEdited } from './time.mjs';
 import { resizeGuide } from './resize-guide.mjs';
 import { literalSearch, lowerBound } from './search.mjs';
 import { detectLanguage } from './language.mjs';
+
+test('project listings show dotfiles by default and can hide them recursively', t => {
+  const root = mkdtempSync(join(tmpdir(), 'ull-hidden-'));
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  mkdirSync(join(root, '.hidden'));
+  mkdirSync(join(root, 'visible'));
+  writeFileSync(join(root, 'visible', '.notes'), '');
+  writeFileSync(join(root, 'visible', 'file'), '');
+  const expanded = new Set(['visible']);
+  assert.deepEqual(new Set(tree(root, expanded).map(entry => entry.path)),
+    new Set(['.hidden', 'visible', 'visible/.notes', 'visible/file']));
+  assert.deepEqual(tree(root, expanded, '', false).map(entry => entry.path), ['visible', 'visible/file']);
+  assert.deepEqual(tree(root, expanded, 'visible', false).map(entry => entry.path), ['visible/file']);
+});
 
 test('content detection requires strong, unambiguous evidence in a bounded sample', () => {
   const shell = 'if [ -n "$name" ]; then\n  echo "$name"\nfi\n';

@@ -70,7 +70,7 @@ let treeIndex = 0, treeTop = 0, gitTop = 0, treeScrolled = false, gitScrolled = 
 const treeWheel = { get top() { return treeTop; }, set top(value) { treeTop = value; treeScrolled = true; } };
 const gitWheel = { get top() { return gitTop; }, set top(value) { gitTop = value; gitScrolled = true; } };
 let message = '', isGit = false, first = true, branch = '', columnsView;
-let filterReads;
+let filterReads, showHidden = false;
 let railRatio, projectRatio, dividerDrag, dividerClick, blankClick, rename, deleteArmed, entryDrag, fileNotice;
 const guide = resizeGuide();
 const unreadChange = entry => isGit ? inbox.isUnread(entry.path) : entry.unread;
@@ -140,7 +140,7 @@ function watchFolders() {
 }
 function scanTree() {
   const selected = files[treeIndex]?.path;
-  files = tree(root, expanded, projectBase);
+  files = tree(root, expanded, projectBase, showHidden);
   const index = files.findIndex(file => file.path === selected);
   treeIndex = index >= 0 ? index : clamp(treeIndex, 0, files.length - 1);
   watchFolders();
@@ -968,7 +968,7 @@ function draw(frame) {
     };
     const { x: px, y: py } = frame.pointer;
     if (rail) {
-      const available = (geometry.nextButton?.x ?? zoomButton.x) - left - 6;
+      const available = geometry.browseButton.x - left - 3;
       const path = projectRoot();
       const rootLabel = display(projectPathLabel(path, homedir()));
       const value = fitPath(rootLabel, basename(path), available, rootLabel.startsWith('~/') ? '~/…/' : '/…/');
@@ -1498,6 +1498,30 @@ function toggleColumns(keepPrefix = false) {
   populateColumns(view.path);
 }
 
+function toggleHidden() {
+  stopWheel();
+  showHidden = !showHidden;
+  blankClick = undefined;
+  treeScrolled = false;
+  scanTree();
+  if (!columnsView) return;
+  const state = columnsView;
+  state.click = undefined;
+  for (const [index, list] of state.columns.entries()) {
+    const path = list.entries[list.selected]?.path;
+    list.entries = directoryColumn(list.path).entries;
+    list.selected = list.entries.findIndex(entry => entry.path === path);
+    if (path && list.selected < 0) {
+      state.columns.length = index + 1;
+      state.active = Math.min(state.active, index);
+      state.file = undefined;
+      focus = 'tree';
+      break;
+    }
+  }
+  state.reveal = true;
+}
+
 function rootColumns(path) {
   stopWheel();
   cancelDividerDrag();
@@ -1562,7 +1586,7 @@ function openColumnFile() {
 }
 
 function directoryColumn(path) {
-  return { path, entries: tree(root, new Set(), path), selected: -1, top: 0 };
+  return { path, entries: tree(root, new Set(), path, showHidden), selected: -1, top: 0 };
 }
 
 function selectColumn(column, index) {
@@ -2377,17 +2401,19 @@ function searchKey(key) {
 }
 function prefixItems(projectVisible = Boolean(geometry?.projectPane.columns)) {
   if (conflict) return [];
+  const items = singleFile ? [] : [
+    ['P', 'Columns', 'p', () => toggleColumns(true), Boolean(columnsView)],
+    ['.', 'Hidden', '.', toggleHidden, showHidden],
+  ];
   if (columnsView) return [
-    ['P', 'Columns', 'p', () => toggleColumns(true), true],
+    ...items,
     ...(selectedProjectEntry() ? [['D', 'Delete', 'd', deleteSelected, Boolean(deleteArmed)]] : []),
     ['✥', 'Select', ''],
     ['Space', 'Open', '', () => columnsKey({ name: 'space' })],
     ['Enter', 'Rename', '', startRename],
   ];
-  const items = [];
-  if (!singleFile) items.push(['P', 'Columns', 'p', () => toggleColumns(true), Boolean(columnsView)]);
-  if (!singleFile) items.push(['F', 'Filter', 'f', toggleChangeFilter, Boolean(filterReads)]);
-  if (!singleFile) items.push(['M', 'Zoom', 'm', toggleZoom, zoomed]);
+  if (!singleFile) items.push(['F', 'Filter', 'f', toggleChangeFilter, Boolean(filterReads)],
+    ['M', 'Zoom', 'm', toggleZoom, zoomed]);
   if (!columnsView && view.type === 'editor') {
     items.push(['S', 'Save', 's', () => save(view.doc)]);
     if (view.doc.undo.length) items.push(['Z', 'Undo', 'z', frame => applyEditorKey({ name: 'char', base: 'z', ctrl: true }, frame)]);
@@ -2405,6 +2431,11 @@ function prefixItems(projectVisible = Boolean(geometry?.projectPane.columns)) {
   if (!columnsView && focus === 'tree' && projectVisible && files[treeIndex]) items.push(['Enter', 'Rename', '', startRename]);
   if (nextUnread()) items.push(['U', 'Next unread', 'u', openNextChange]);
   return items;
+}
+function runPrefixCommand(command, key, frame) {
+  const binding = command?.[2];
+  // Match Vim: each terminal repeat event advances once, with no app timer.
+  if (key.event !== 'release' && (key.event !== 'repeat' || binding === 'n' || binding === 'N')) command?.[3](frame);
 }
 function jumpToPrompt() {
   const line = Number(prompt?.value);
@@ -2437,7 +2468,7 @@ function keys(key, frame) {
     const trigger = key.shift && key.base === 'n' ? 'N' : key.base;
     const command = prefixItems().find(([, , binding]) => binding && binding === trigger);
     if (command) {
-      if (key.event !== 'repeat' && key.event !== 'release') command[3](frame);
+      runPrefixCommand(command, key, frame);
       return true;
     }
   }
@@ -2549,7 +2580,7 @@ function keys(key, frame) {
   if (prefixMode && !ctrl && !key.alt) {
     const trigger = shift && base === 'n' ? 'N' : key.text ?? base;
     const command = prefixItems().find(([, , commandKey]) => commandKey === trigger || (trigger !== 'N' && commandKey === base));
-    if (key.event !== 'repeat') command?.[3](frame);
+    runPrefixCommand(command, key, frame);
     return true;
   }
   if (view.type === 'editor' && (ctrl && base === 'z' || focus === 'main' && view.editing) && applyEditorKey(key, frame)) return true;

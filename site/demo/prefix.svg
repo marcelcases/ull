@@ -213,19 +213,23 @@
 <rect x="340" y="340" width="8.5" height="17" fill="#101216" shape-rendering="crispEdges"/>
 <rect x="348.5" y="340" width="25.5" height="17" fill="#444c58" shape-rendering="crispEdges"/>
 <rect x="374" y="340" width="8.5" height="17" fill="#101216" shape-rendering="crispEdges"/>
-<rect x="382.5" y="340" width="51" height="17" fill="#202328" shape-rendering="crispEdges"/>
-<rect x="433.5" y="340" width="8.5" height="17" fill="#101216" shape-rendering="crispEdges"/>
-<rect x="442" y="340" width="25.5" height="17" fill="#444c58" shape-rendering="crispEdges"/>
-<rect x="467.5" y="340" width="8.5" height="17" fill="#101216" shape-rendering="crispEdges"/>
-<rect x="476" y="340" width="51" height="17" fill="#202328" shape-rendering="crispEdges"/>
-<rect x="527" y="340" width="8.5" height="17" fill="#101216" shape-rendering="crispEdges"/>
-<rect x="535.5" y="340" width="25.5" height="17" fill="#444c58" shape-rendering="crispEdges"/>
-<rect x="561" y="340" width="8.5" height="17" fill="#101216" shape-rendering="crispEdges"/>
-<rect x="569.5" y="340" width="102" height="17" fill="#202328" shape-rendering="crispEdges"/>
+<rect x="382.5" y="340" width="68" height="17" fill="#202328" shape-rendering="crispEdges"/>
+<rect x="450.5" y="340" width="8.5" height="17" fill="#101216" shape-rendering="crispEdges"/>
+<rect x="459" y="340" width="25.5" height="17" fill="#444c58" shape-rendering="crispEdges"/>
+<rect x="484.5" y="340" width="8.5" height="17" fill="#101216" shape-rendering="crispEdges"/>
+<rect x="493" y="340" width="51" height="17" fill="#202328" shape-rendering="crispEdges"/>
+<rect x="544" y="340" width="8.5" height="17" fill="#101216" shape-rendering="crispEdges"/>
+<rect x="552.5" y="340" width="25.5" height="17" fill="#444c58" shape-rendering="crispEdges"/>
+<rect x="578" y="340" width="8.5" height="17" fill="#101216" shape-rendering="crispEdges"/>
+<rect x="586.5" y="340" width="51" height="17" fill="#202328" shape-rendering="crispEdges"/>
+<rect x="637.5" y="340" width="8.5" height="17" fill="#101216" shape-rendering="crispEdges"/>
+<rect x="646" y="340" width="25.5" height="17" fill="#444c58" shape-rendering="crispEdges"/>
 <rect x="671.5" y="340" width="8.5" height="17" fill="#101216" shape-rendering="crispEdges"/>
-<rect x="680" y="340" width="25.5" height="17" fill="#444c58" shape-rendering="crispEdges"/>
-<rect x="705.5" y="340" width="8.5" height="17" fill="#101216" shape-rendering="crispEdges"/>
-<rect x="714" y="340" width="161.5" height="17" fill="#202328" shape-rendering="crispEdges"/>
+<rect x="680" y="340" width="102" height="17" fill="#202328" shape-rendering="crispEdges"/>
+<rect x="782" y="340" width="8.5" height="17" fill="#101216" shape-rendering="crispEdges"/>
+<rect x="790.5" y="340" width="25.5" height="17" fill="#444c58" shape-rendering="crispEdges"/>
+<rect x="816" y="340" width="8.5" height="17" fill="#101216" shape-rendering="crispEdges"/>
+<rect x="824.5" y="340" width="51" height="17" fill="#202328" shape-rendering="crispEdges"/>
 <rect x="875.5" y="340" width="8.5" height="17" fill="#0f1115" shape-rendering="crispEdges"/>
 <image x="17" y="340" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAg0lEQVR4nGNQUNb4jw37BIT+75kw9f/u/Uf+X7/z8P/DZ6/BmAFdobO7z/8VazbCFaBjFA3p2QU4FWJoIEYxXAPIGcQohmvA52YMDaDQIFYxWAMo6EjSAApnkjQgRwpRGkhRPFg1kOxpkoOV5IgjOWmQnPjISt4kZyCysihZhQAxxQwA/6G8rALwIrUAAAAASUVORK5CYII="/>
 <image x="93.5" y="340" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAf0lEQVR4nGN4+Oz1fxC+fufh/937j/zvmTD1v09A6H8FZQ2smAGmAR2vWLPxv7O7D/EaYDg9u4A0DeiaiNIAwjDnEa0B5CeSNIAwKPRI0gAKcpI0gOKJJA2gyCVJAwgPdQ0ke5rkYCU54khKGiQnPpKSN0kZiOgsSrAQILaYAQAY/LysuC7bBwAAAABJRU5ErkJggg=="/>
@@ -235,23 +239,27 @@
 <image x="263.5" y="340" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAfUlEQVR4nGNw8Yn4D8JOXmH/bV38/ptYOf/X0DH+r6CsgRUzwDSgY0sHr//q2obEa4BhXSMr0jSgayJKAwjDnEe0BpCfSNIAwqDQI0kDKMhJ0gCKJ5I0gCKXJA0gPNQ1kOxpkoOV5IgjKWmQnPhISt4kZSCisyjBQoDYYgYANVUNJZVd2oMAAAAASUVORK5CYII="/>
 <image x="340" y="340" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAgUlEQVR4nGNQUNb4jw1r6Bj/N7Fy/m/r4vffySvsv4tPBBgzoCtU1zb8b+ngBVeAjlE06BpZ4VSIoYEYxXANIGcQoxiuAZ+bMTSAQoNYxWANoKAjSQMonEnSgBwpRGkgRfFg1UCyp0kOVpIjjuSkQXLiIyt5k5yByMqiZBUCxBQzAJ1wDSVLy4ceAAAAAElFTkSuQmCC"/>
 <image x="374" y="340" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAfUlEQVR4nGNw8Yn4D8JOXmH/bV38/ptYOf/X0DH+r6CsgRUzwDSgY0sHr//q2obEa4BhXSMr0jSgayJKAwjDnEe0BpCfSNIAwqDQI0kDKMhJ0gCKJ5I0gCKXJA0gPNQ1kOxpkoOV5IgjKWmQnPhISt4kZSCisyjBQoDYYgYANVUNJZVd2oMAAAAASUVORK5CYII="/>
-<image x="433.5" y="340" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAgUlEQVR4nGNQUNb4jw1r6Bj/N7Fy/m/r4vffySvsv4tPBBgzoCtU1zb8b+ngBVeAjlE06BpZ4VSIoYEYxXANIGcQoxiuAZ+bMTSAQoNYxWANoKAjSQMonEnSgBwpRGkgRfFg1UCyp0kOVpIjjuSkQXLiIyt5k5yByMqiZBUCxBQzAJ1wDSVLy4ceAAAAAElFTkSuQmCC"/>
-<image x="467.5" y="340" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAfUlEQVR4nGNw8Yn4D8JOXmH/bV38/ptYOf/X0DH+r6CsgRUzwDSgY0sHr//q2obEa4BhXSMr0jSgayJKAwjDnEe0BpCfSNIAwqDQI0kDKMhJ0gCKJ5I0gCKXJA0gPNQ1kOxpkoOV5IgjKWmQnPhISt4kZSCisyjBQoDYYgYANVUNJZVd2oMAAAAASUVORK5CYII="/>
-<image x="527" y="340" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAgUlEQVR4nGNQUNb4jw1r6Bj/N7Fy/m/r4vffySvsv4tPBBgzoCtU1zb8b+ngBVeAjlE06BpZ4VSIoYEYxXANIGcQoxiuAZ+bMTSAQoNYxWANoKAjSQMonEnSgBwpRGkgRfFg1UCyp0kOVpIjjuSkQXLiIyt5k5yByMqiZBUCxBQzAJ1wDSVLy4ceAAAAAElFTkSuQmCC"/>
-<image x="561" y="340" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAfUlEQVR4nGNw8Yn4D8JOXmH/bV38/ptYOf/X0DH+r6CsgRUzwDSgY0sHr//q2obEa4BhXSMr0jSgayJKAwjDnEe0BpCfSNIAwqDQI0kDKMhJ0gCKJ5I0gCKXJA0gPNQ1kOxpkoOV5IgjKWmQnPhISt4kZSCisyjBQoDYYgYANVUNJZVd2oMAAAAASUVORK5CYII="/>
-<image x="671.5" y="340" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAgUlEQVR4nGNQUNb4jw1r6Bj/N7Fy/m/r4vffySvsv4tPBBgzoCtU1zb8b+ngBVeAjlE06BpZ4VSIoYEYxXANIGcQoxiuAZ+bMTSAQoNYxWANoKAjSQMonEnSgBwpRGkgRfFg1UCyp0kOVpIjjuSkQXLiIyt5k5yByMqiZBUCxBQzAJ1wDSVLy4ceAAAAAElFTkSuQmCC"/>
-<image x="705.5" y="340" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAfUlEQVR4nGNw8Yn4D8JOXmH/bV38/ptYOf/X0DH+r6CsgRUzwDSgY0sHr//q2obEa4BhXSMr0jSgayJKAwjDnEe0BpCfSNIAwqDQI0kDKMhJ0gCKJ5I0gCKXJA0gPNQ1kOxpkoOV5IgjKWmQnPhISt4kZSCisyjBQoDYYgYANVUNJZVd2oMAAAAASUVORK5CYII="/>
+<image x="450.5" y="340" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAgUlEQVR4nGNQUNb4jw1r6Bj/N7Fy/m/r4vffySvsv4tPBBgzoCtU1zb8b+ngBVeAjlE06BpZ4VSIoYEYxXANIGcQoxiuAZ+bMTSAQoNYxWANoKAjSQMonEnSgBwpRGkgRfFg1UCyp0kOVpIjjuSkQXLiIyt5k5yByMqiZBUCxBQzAJ1wDSVLy4ceAAAAAElFTkSuQmCC"/>
+<image x="484.5" y="340" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAfUlEQVR4nGNw8Yn4D8JOXmH/bV38/ptYOf/X0DH+r6CsgRUzwDSgY0sHr//q2obEa4BhXSMr0jSgayJKAwjDnEe0BpCfSNIAwqDQI0kDKMhJ0gCKJ5I0gCKXJA0gPNQ1kOxpkoOV5IgjKWmQnPhISt4kZSCisyjBQoDYYgYANVUNJZVd2oMAAAAASUVORK5CYII="/>
+<image x="544" y="340" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAgUlEQVR4nGNQUNb4jw1r6Bj/N7Fy/m/r4vffySvsv4tPBBgzoCtU1zb8b+ngBVeAjlE06BpZ4VSIoYEYxXANIGcQoxiuAZ+bMTSAQoNYxWANoKAjSQMonEnSgBwpRGkgRfFg1UCyp0kOVpIjjuSkQXLiIyt5k5yByMqiZBUCxBQzAJ1wDSVLy4ceAAAAAElFTkSuQmCC"/>
+<image x="578" y="340" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAfUlEQVR4nGNw8Yn4D8JOXmH/bV38/ptYOf/X0DH+r6CsgRUzwDSgY0sHr//q2obEa4BhXSMr0jSgayJKAwjDnEe0BpCfSNIAwqDQI0kDKMhJ0gCKJ5I0gCKXJA0gPNQ1kOxpkoOV5IgjKWmQnPhISt4kZSCisyjBQoDYYgYANVUNJZVd2oMAAAAASUVORK5CYII="/>
+<image x="637.5" y="340" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAgUlEQVR4nGNQUNb4jw1r6Bj/N7Fy/m/r4vffySvsv4tPBBgzoCtU1zb8b+ngBVeAjlE06BpZ4VSIoYEYxXANIGcQoxiuAZ+bMTSAQoNYxWANoKAjSQMonEnSgBwpRGkgRfFg1UCyp0kOVpIjjuSkQXLiIyt5k5yByMqiZBUCxBQzAJ1wDSVLy4ceAAAAAElFTkSuQmCC"/>
+<image x="671.5" y="340" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAfUlEQVR4nGNw8Yn4D8JOXmH/bV38/ptYOf/X0DH+r6CsgRUzwDSgY0sHr//q2obEa4BhXSMr0jSgayJKAwjDnEe0BpCfSNIAwqDQI0kDKMhJ0gCKJ5I0gCKXJA0gPNQ1kOxpkoOV5IgjKWmQnPhISt4kZSCisyjBQoDYYgYANVUNJZVd2oMAAAAASUVORK5CYII="/>
+<image x="782" y="340" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAgUlEQVR4nGNQUNb4jw1r6Bj/N7Fy/m/r4vffySvsv4tPBBgzoCtU1zb8b+ngBVeAjlE06BpZ4VSIoYEYxXANIGcQoxiuAZ+bMTSAQoNYxWANoKAjSQMonEnSgBwpRGkgRfFg1UCyp0kOVpIjjuSkQXLiIyt5k5yByMqiZBUCxBQzAJ1wDSVLy4ceAAAAAElFTkSuQmCC"/>
+<image x="816" y="340" width="8.5" height="17" preserveAspectRatio="none" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAYAAADOMhxqAAAAfUlEQVR4nGNw8Yn4D8JOXmH/bV38/ptYOf/X0DH+r6CsgRUzwDSgY0sHr//q2obEa4BhXSMr0jSgayJKAwjDnEe0BpCfSNIAwqDQI0kDKMhJ0gCKJ5I0gCKXJA0gPNQ1kOxpkoOV5IgjKWmQnPhISt4kZSCisyjBQoDYYgYANVUNJZVd2oMAAAAASUVORK5CYII="/>
 <text xml:space="preserve" x="34" y="353" fill="#23272e" font-weight="700" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="51" lengthAdjust="spacingAndGlyphs">PREFIX</text>
 <text xml:space="preserve" x="127.5" y="353" fill="#e1e6eb" font-weight="700" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="8.5" lengthAdjust="spacingAndGlyphs">P</text>
 <text xml:space="preserve" x="153" y="353" fill="#e1e6eb" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="68" lengthAdjust="spacingAndGlyphs"> Columns</text>
-<text xml:space="preserve" x="246.5" y="353" fill="#e1e6eb" font-weight="700" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="8.5" lengthAdjust="spacingAndGlyphs">F</text>
-<text xml:space="preserve" x="272" y="353" fill="#e1e6eb" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="59.5" lengthAdjust="spacingAndGlyphs"> Filter</text>
-<text xml:space="preserve" x="357" y="353" fill="#e1e6eb" font-weight="700" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="8.5" lengthAdjust="spacingAndGlyphs">M</text>
-<text xml:space="preserve" x="382.5" y="353" fill="#e1e6eb" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="42.5" lengthAdjust="spacingAndGlyphs"> Zoom</text>
-<text xml:space="preserve" x="450.5" y="353" fill="#e1e6eb" font-weight="700" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="8.5" lengthAdjust="spacingAndGlyphs">S</text>
-<text xml:space="preserve" x="476" y="353" fill="#e1e6eb" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="42.5" lengthAdjust="spacingAndGlyphs"> Save</text>
-<text xml:space="preserve" x="544" y="353" fill="#e1e6eb" font-weight="700" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="8.5" lengthAdjust="spacingAndGlyphs">G</text>
-<text xml:space="preserve" x="569.5" y="353" fill="#e1e6eb" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="93.5" lengthAdjust="spacingAndGlyphs"> Go to line</text>
-<text xml:space="preserve" x="688.5" y="353" fill="#e1e6eb" font-weight="700" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="8.5" lengthAdjust="spacingAndGlyphs">/</text>
-<text xml:space="preserve" x="714" y="353" fill="#e1e6eb" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="42.5" lengthAdjust="spacingAndGlyphs"> Find</text>
+<text xml:space="preserve" x="246.5" y="353" fill="#e1e6eb" font-weight="700" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="8.5" lengthAdjust="spacingAndGlyphs">.</text>
+<text xml:space="preserve" x="272" y="353" fill="#e1e6eb" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="59.5" lengthAdjust="spacingAndGlyphs"> Hidden</text>
+<text xml:space="preserve" x="357" y="353" fill="#e1e6eb" font-weight="700" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="8.5" lengthAdjust="spacingAndGlyphs">F</text>
+<text xml:space="preserve" x="382.5" y="353" fill="#e1e6eb" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="59.5" lengthAdjust="spacingAndGlyphs"> Filter</text>
+<text xml:space="preserve" x="467.5" y="353" fill="#e1e6eb" font-weight="700" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="8.5" lengthAdjust="spacingAndGlyphs">M</text>
+<text xml:space="preserve" x="493" y="353" fill="#e1e6eb" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="42.5" lengthAdjust="spacingAndGlyphs"> Zoom</text>
+<text xml:space="preserve" x="561" y="353" fill="#e1e6eb" font-weight="700" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="8.5" lengthAdjust="spacingAndGlyphs">S</text>
+<text xml:space="preserve" x="586.5" y="353" fill="#e1e6eb" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="42.5" lengthAdjust="spacingAndGlyphs"> Save</text>
+<text xml:space="preserve" x="654.5" y="353" fill="#e1e6eb" font-weight="700" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="8.5" lengthAdjust="spacingAndGlyphs">G</text>
+<text xml:space="preserve" x="680" y="353" fill="#e1e6eb" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="93.5" lengthAdjust="spacingAndGlyphs"> Go to line</text>
+<text xml:space="preserve" x="799" y="353" fill="#e1e6eb" font-weight="700" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="8.5" lengthAdjust="spacingAndGlyphs">/</text>
+<text xml:space="preserve" x="824.5" y="353" fill="#e1e6eb" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="42.5" lengthAdjust="spacingAndGlyphs"> Find</text>
 </svg>

@@ -13,15 +13,15 @@ export function projectPathLabel(root, home) {
   return !isAbsolute(path) && path !== '..' && !path.startsWith(`..${sep}`) ? `~/${path}` : root;
 }
 
-export function tree(root, expanded, dir = '', depth = 0) {
+export function tree(root, expanded, dir = '', showHidden = true, depth = 0) {
   let entries;
   try { entries = readdirSync(join(root, dir), { withFileTypes: true }); }
   catch { return []; }
-  return entries.filter(e => !excluded.has(e.name) && (e.isDirectory() || e.isFile()))
+  return entries.filter(e => !excluded.has(e.name) && (showHidden || !e.name.startsWith('.')) && (e.isDirectory() || e.isFile()))
     .sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name))
     .flatMap(e => {
       const path = join(dir, e.name), folder = e.isDirectory();
-      return [{ path, name: e.name, depth, folder }, ...(folder && expanded.has(path) ? tree(root, expanded, path, depth + 1) : [])];
+      return [{ path, name: e.name, depth, folder }, ...(folder && expanded.has(path) ? tree(root, expanded, path, showHidden, depth + 1) : [])];
     });
 }
 
