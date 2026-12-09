@@ -144,7 +144,7 @@ export function createLocalChanges(onChange) {
     get directories() { return directories; },
     stamp(path) { return files.get(path)?.stamp; },
     list() { return ordered ??= [...recent.values()].sort((a, b) => b.time - a.time || a.path.localeCompare(b.path)); },
-    next(current) { return nextUnreadEntry(this.list(), current, entry => entry.unread); },
+    next(current, filter) { return nextUnreadEntry(filter ? this.list().filter(filter) : this.list(), current, entry => entry.unread); },
     acknowledge(entry) {
       if (recent.get(entry.path) !== entry || !entry.unread) return false;
       entry.unread = false;

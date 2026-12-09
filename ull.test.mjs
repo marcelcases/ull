@@ -12,6 +12,37 @@ import { groupChanges, sortChanges, parsePatch, visiblePatch, createInbox, creat
 import { lastEdited } from './time.mjs';
 import { resizeGuide } from './resize-guide.mjs';
 import { literalSearch, lowerBound } from './search.mjs';
+import { detectLanguage } from './language.mjs';
+
+test('content detection requires strong, unambiguous evidence in a bounded sample', () => {
+  const shell = 'if [ -n "$name" ]; then\n  echo "$name"\nfi\n';
+  const python = 'def greet(name):\n    print(name)\n';
+  assert.equal(detectLanguage(shell), 'bash');
+  assert.equal(detectLanguage(python), 'python');
+  assert.equal(detectLanguage('{"enabled": true}'), 'json');
+  assert.equal(detectLanguage('<root><name>Example</name></root>'), 'xml');
+  for (const value of ['#!/bin/bash\necho hello\n', 'Use echo $HOME.', shell + python, '\0' + shell, ' '.repeat(4096) + shell]) {
+    assert.equal(detectLanguage(value), undefined);
+  }
+});
+
+test('content detection distinguishes common programming languages', () => {
+  const examples = {
+    javascript: 'const greet = name => console.log(name);',
+    typescript: 'const name: string = "ull";\nconst greet = () => console.log(name);',
+    go: 'package main\n\nfunc main() {\n  fmt.Println("ull")\n}',
+    rust: 'fn main() {\n    println!("ull");\n}',
+    java: 'public class Main {\n  public static void main(String[] args) {}\n}',
+    c: '#include <stdio.h>\nint main(void) { printf("ull"); }',
+    cpp: '#include <stdio.h>\nint main() { std::printf("ull"); }',
+    sql: 'SELECT name, count(*)\nFROM station GROUP BY name;',
+    ruby: 'def greet(name)\n  puts name\nend',
+  };
+  for (const [language, source] of Object.entries(examples)) assert.equal(detectLanguage(source), language);
+  for (const source of ['const name = "ull";', 'package example', '#include <stdio.h>', 'Select a file from the menu.']) {
+    assert.equal(detectLanguage(source), undefined);
+  }
+});
 
 test('literal search starts at the cursor, wraps, and preserves offsets across batches', () => {
   const collect = (source, query, origin) => {

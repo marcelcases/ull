@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { basename, dirname, extname, join, resolve } from 'node:path';
+import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { watch, statSync, readFileSync, lstatSync, linkSync, unlinkSync, mkdirSync, renameSync, rmdirSync, openSync, closeSync, rmSync } from 'node:fs';
 import { runApp, paint, text, truncate, widthOf, clusterAt, clusterEnd, createKeyReader } from 'tui';
@@ -10,6 +10,7 @@ import { groupChanges, sortChanges, parsePatch, visiblePatch, createInbox, creat
 import { lastEdited } from './time.mjs';
 import { resizeGuide } from './resize-guide.mjs';
 import { literalSearch, lowerBound } from './search.mjs';
+import { detectLanguage } from './language.mjs';
 // Load only the grammar the user opens, after the first editor frame.
 const loadedGrammars = new Map(), readyGrammars = new Map();
 function highlighter(language) {
@@ -49,18 +50,20 @@ const target = resolve(process.argv[2] ?? '.');
 let targetInfo;
 try { targetInfo = statSync(target, { throwIfNoEntry: false }); }
 catch (error) { console.error(`ull: ${error.message}`); process.exit(1); }
-const singleFile = targetInfo?.isFile() ?? false;
+let singleFile = targetInfo?.isFile() ?? false;
 if (!singleFile && !targetInfo?.isDirectory()) {
   console.error(`ull: expected an existing directory or regular file: ${target}`);
   process.exit(1);
 }
-const root = singleFile ? dirname(target) : target;
-const rootLabel = display(projectPathLabel(root, homedir()));
+let root = singleFile ? dirname(target) : target;
+let projectBase = '';
+const projectRoot = () => join(root, projectBase);
+const inProjectScope = entry => !projectBase || entry.path.startsWith(projectBase + '/');
 const expanded = new Set(), watches = new Map(), stamps = new Map(), pulse = new Map(), docs = new Map(), positions = new Map();
 let changeTimes = new Map(), internalGitMoves = [];
 const inbox = createInbox(), localChanges = createLocalChanges(mark), localPaths = new Set();
 let localBaseline = false, pendingFullScan = false;
-const changeList = () => isGit ? changes : localChanges.list();
+const changeList = () => (isGit ? changes : localChanges.list()).filter(inProjectScope);
 const groupKey = group => JSON.stringify(group.parts);
 let files = [], changes = [], focus = 'tree', view = { type: 'empty' }, zoomed = false;
 let treeIndex = 0, treeTop = 0, gitTop = 0, treeScrolled = false, gitScrolled = false;
@@ -73,7 +76,7 @@ const guide = resizeGuide();
 const unreadChange = entry => isGit ? inbox.isUnread(entry.path) : entry.unread;
 const visibleChange = entry => !filterReads || filterReads.has(entry.path) || unreadChange(entry);
 let gitDir, gitWatch, rawStatus, treeVersion = '', indexVersion = '', poll, activity = Date.now();
-let ctrlHeld = false, prefixMode = false, prefixChord = false, textPointer = false, ageTimer, ageDeadline;
+let ctrlHeld = false, altHeld = false, mouseCtrl = false, mouseAlt = false, prefixMode = false, prefixChord = false, textPointer = false, ageTimer, ageDeadline;
 let rootPinned = false, rootHoverSuppressed = false, copiedPath, copyTimer;
 let prompt, textDrag, horizontalDrag, verticalDrag, search, lastQuery = '';
 const multiClick = { at: 0, count: 1, row: -1, path: '' };
@@ -122,7 +125,7 @@ function scheduleRefresh(path = '') {
   debounce ??= setTimeout(() => { debounce = undefined; void refresh(); }, 45);
 }
 function watchFolders() {
-  const wanted = new Set(['', ...files.filter(f => f.folder && expanded.has(f.path)).map(f => f.path), ...watched]);
+  const wanted = new Set(['', projectBase, ...files.filter(f => f.folder && expanded.has(f.path)).map(f => f.path), ...watched]);
   for (const [dir, watcher] of watches) if (!wanted.has(dir)) { watcher.close(); watches.delete(dir); }
   for (const dir of wanted) if (!watches.has(dir)) {
     try {
@@ -137,14 +140,14 @@ function watchFolders() {
 }
 function scanTree() {
   const selected = files[treeIndex]?.path;
-  files = tree(root, expanded);
+  files = tree(root, expanded, projectBase);
   const index = files.findIndex(file => file.path === selected);
   treeIndex = index >= 0 ? index : clamp(treeIndex, 0, files.length - 1);
   watchFolders();
 }
 function watchBackground() {
   // Avoid a recursive OS watch: it would walk node_modules and every ignored build tree.
-  const shallow = tree(root, new Set(files.filter(f => f.folder && f.depth === 0).slice(0, 64).map(f => f.path)));
+  const shallow = tree(root, new Set(files.filter(f => f.folder && f.depth === 0).slice(0, 64).map(f => f.path)), projectBase);
   watched.clear();
   for (const f of shallow) if (f.folder && f.depth === 0 && watched.size < 128) watched.add(f.path);
   for (const f of shallow) if (f.folder && watched.size < 128) watched.add(f.path);
@@ -332,8 +335,8 @@ function openChange(entry, read = false) {
   if (read && localChanges.acknowledge(entry)) filterReads?.add(entry.path);
 }
 function nextUnread() {
-  if (view.localChange) return localChanges.next(view.path);
-  if (view.type === 'diff' && view.reading && view.patch) return inbox.next(changes, view.path);
+  if (view.localChange) return localChanges.next(view.path, inProjectScope);
+  if (view.type === 'diff' && view.reading && view.patch) return inbox.next(changeList(), view.path);
 }
 function openNextChange() {
   const group = nextUnread();
@@ -356,7 +359,7 @@ function browseFiles(direction, source = fromChanges() ? 'git' : view.path ? 'tr
 }
 function alignTree(path) {
   if (!files.some(file => file.path === path)) {
-    for (let parent = dirname(path); parent !== '.' && parent !== dirname(parent); parent = dirname(parent)) expanded.add(parent);
+    for (let parent = dirname(path); parent !== projectBase && parent !== '.' && parent !== dirname(parent); parent = dirname(parent)) expanded.add(parent);
     scanTree();
   }
   const index = files.findIndex(file => file.path === path);
@@ -398,9 +401,13 @@ function openFile(file) {
 
 const entities = { amp: '&', lt: '<', gt: '>', quot: '"', '#x27': "'" };
 let syntaxTimer;
+function documentLanguage(doc) {
+  return languageFor(doc.path) ?? (doc.detectedLanguage ??= detectLanguage(doc.value) || '');
+}
 function highlighted(doc, lines) {
-  const language = languageFor(doc.path);
-  if (!language || doc.value.length > 96000) return null;
+  if (doc.value.length > 96000) return null;
+  const language = documentLanguage(doc);
+  if (!language) return null;
   if (doc.syntaxValue !== doc.value && doc.requestedSyntax !== doc.value) {
     const value = doc.requestedSyntax = doc.value;
     if (syntaxTimer) {
@@ -425,8 +432,9 @@ function highlighted(doc, lines) {
 }
 function styledLine(doc, value, index, colors) {
   if (doc.syntaxSource?.[index] === value && colors?.[index]) return colors[index];
-  const language = languageFor(doc.path), hl = readyGrammars.get(language);
-  if (!colors || !hl || value.length > 2048) return [{ value }];
+  if (!colors || value.length > 2048) return [{ value }];
+  const language = documentLanguage(doc), hl = readyGrammars.get(language);
+  if (!hl) return [{ value }];
   if (doc.liveSyntax?.size >= 128 || !doc.liveSyntax) doc.liveSyntax = new Map();
   if (!doc.liveSyntax.has(value)) {
     try { doc.liveSyntax.set(value, tokenize(hl, language, value)[0]); }
@@ -516,6 +524,7 @@ function scrollActivity(surface) {
 }
 function draw(frame) {
   const hadRootTooltip = Boolean(geometry?.rootTooltip);
+  const hadProjectCrumbs = Boolean(geometry?.projectCrumbsActive);
   frame.graphics = graphics;
   const { columns: w, rows: h } = frame.rect;
   if (w < 20 || h < 7) {
@@ -593,7 +602,7 @@ function draw(frame) {
     const count = String(allChanges.length), countWidth = count.length + 2;
     const filter = box(left + rail - 5, gitY, 4, 1);
     const countX = filter.x - 1 - countWidth;
-    for (const [pane, title] of [[projectPane, display(basename(root)) || root], [gitPane, 'Changes']]) {
+    for (const [pane, title] of [[projectPane, display(basename(projectRoot())) || projectRoot()], [gitPane, 'Changes']]) {
       paint(frame, pane, { bg: C.canvas });
       paint(frame, box(pane.x, pane.y, pane.columns, 1), { bg: C.header });
       label(left + 1, pane.y, title, C.ink, true, pane === gitPane ? box(left, gitY, countX - left, 1) : geometry.projectTitle, C.header);
@@ -644,12 +653,12 @@ function draw(frame) {
       const prefix = file.parts ? `${[...new Set(file.parts.map(part => part.code))].join('')} ` : '';
       row(gitY + 1 + i, file, prefix, fromGit && view.path === file.path, C.warm, true);
     });
-    if (entryDrag?.active && entryDrag.target === '') {
+    if (entryDrag?.active && entryDrag.target === projectBase) {
       paint(frame, geometry.projectTitle, { bg: C.selection });
-      label(left + 1, top, basename(root) || root, C.ink, true, geometry.projectTitle, C.selection);
+      label(left + 1, top, basename(projectRoot()) || projectRoot(), C.ink, true, geometry.projectTitle, C.selection);
     }
     if (!gitList.length) {
-      const hint = !isGit && !localBaseline ? 'Scanning…' : filterReads ? 'No unread files' : isGit ? 'Working tree clean' : 'No changes yet';
+      const hint = !isGit && !localBaseline ? 'Scanning…' : filterReads ? 'No unread files' : isGit ? 'Working tree clean' : 'No changes';
       label(left + 1, gitY + 1, hint, C.muted, false, clip, C.canvas);
     }
   }
@@ -960,19 +969,40 @@ function draw(frame) {
     const { x: px, y: py } = frame.pointer;
     if (rail) {
       const available = (geometry.nextButton?.x ?? zoomButton.x) - left - 6;
-      const value = fitPath(rootLabel, basename(root), available, rootLabel.startsWith('~/') ? '~/…/' : '/…/');
+      const path = projectRoot();
+      const rootLabel = display(projectPathLabel(path, homedir()));
+      const value = fitPath(rootLabel, basename(path), available, rootLabel.startsWith('~/') ? '~/…/' : '/…/');
       const tip = box(left, top, Math.max(9, widthOf(value) + 3), 1);
       geometry.rootHover = !rootHoverSuppressed && (overProjectTitle(px, py) || hadRootTooltip && insideRect(tip, px, py));
-      if (rootPinned || geometry.rootHover) {
+      const crumbClip = box(left, top, Math.max(geometry.projectTitle.columns, available + 3), 1);
+      const crumbs = pathBreadcrumbs(projectBase, crumbClip);
+      const last = crumbs.tiles.at(-1)?.rect;
+      geometry.projectCrumbBounds = box(left, top, last ? last.x + last.columns + 1 - left : 0, 1);
+      geometry.projectCrumbs = crumbs.tiles;
+      geometry.projectCrumbsActive = pathModifier() && (overProjectTitle(px, py) || (hadRootTooltip || hadProjectCrumbs) && insideRect(geometry.projectCrumbBounds, px, py));
+      if (geometry.projectCrumbsActive) {
+        geometry.projectCrumbHover = drawPathBreadcrumbs(frame, geometry.projectCrumbBounds, crumbs, px, py);
+      } else if (rootPinned || geometry.rootHover) {
         geometry.rootTooltip = tip;
-        pathTip(tip, copiedPath === root ? 'Copied' : value, C.header);
+        pathTip(tip, copiedPath === path ? 'Copied' : value, C.header);
       }
     }
-    geometry.viewerHover = overViewerTitle(px, py);
-    if (geometry.viewerHover) {
+    geometry.viewerHover = !geometry.projectCrumbsActive && overViewerTitle(px, py);
+    geometry.viewerCrumbsActive = singleFile && geometry.viewerHover && pathModifier();
+    if (singleFile && view.path) {
+      const crumbs = pathBreadcrumbs(dirname(join(root, name)), titleClip, '', '/');
+      geometry.viewerCrumbs = crumbs.tiles;
+      if (geometry.viewerCrumbsActive) {
+        geometry.viewerCrumbHover = drawPathBreadcrumbs(frame, titleClip, crumbs, px, py);
+        const last = crumbs.tiles.at(-1)?.rect;
+        label(last ? last.x + last.columns + 1 : mainX + 2, top, title, C.muted, false, titleClip, mainHeader);
+      }
+    }
+    if (geometry.viewerHover && !geometry.viewerCrumbsActive) {
       const room = titleClip.columns - 3;
-      const value = fitPath(display(name), title, room, name === title ? '' : '…/');
-      const copied = copiedPath === join(root, name);
+      const path = viewerCopyPath(name);
+      const value = fitPath(display(path), title, room, path === title ? '' : singleFile ? '/…/' : '…/');
+      const copied = copiedPath === path;
       const tip = box(mainX, top, Math.min(titleClip.columns, Math.max(copied ? 9 : 0, widthOf(value) + 3)), 1);
       geometry.viewerTooltip = tip;
       pathTip(tip, copied ? 'Copied' : value, mainHeader);
@@ -1205,6 +1235,10 @@ function overProjectTitle(x, y) { return insideRect(geometry?.projectTitle, x, y
 function overViewerTitle(x, y) {
   return !conflict && !dividerDrag && geometry?.viewerTitle?.columns > 3 && insideRect(geometry.viewerTitle, x, y);
 }
+function viewerCopyPath(path) {
+  if (singleFile || columnsView) return join(root, path);
+  return projectBase && inProjectScope({ path }) ? path.slice(projectBase.length + 1) : path;
+}
 function copyPath(frame, path) {
   frame.copy(path);
   copiedPath = path;
@@ -1246,19 +1280,37 @@ function click(mouse, frame) {
     return true;
   }
   const overTitle = overProjectTitle(x, y), overTip = inside(geometry.rootTooltip);
+  const projectCrumbs = !conflict && pathModifier() && (overTitle || (overTip || geometry.projectCrumbsActive) && inside(geometry.projectCrumbBounds));
+  const crumb = projectCrumbs && geometry.projectCrumbs.find(tile => inside(tile.rect));
+  const viewerCrumbs = singleFile && Boolean(geometry.viewerCrumbs) && overViewerTitle(x, y) && pathModifier();
+  const viewerCrumb = viewerCrumbs && geometry.viewerCrumbs.find(tile => tile.enabled && inside(tile.rect));
   if (!overTitle && !overTip) rootHoverSuppressed = false;
   updatePointer(x, y);
   if (textDrag && (action === 'drag' || action === 'release')) return handleTextDrag(mouse, body, gutter);
   if (action === 'move' || action === 'drag') {
     const hover = (overTitle || overTip) && !conflict && !rootHoverSuppressed;
-    return inside(geometry.horizontal?.track) !== Boolean(geometry.horizontalHover) ||
+    return Boolean(viewerCrumbs) !== Boolean(geometry.viewerCrumbsActive) ||
+      (viewerCrumb ? viewerCrumb.path : undefined) !== geometry.viewerCrumbHover ||
+      Boolean(projectCrumbs) !== Boolean(geometry.projectCrumbsActive) ||
+      (crumb ? crumb.path : undefined) !== geometry.projectCrumbHover ||
+      inside(geometry.horizontal?.track) !== Boolean(geometry.horizontalHover) ||
       (!conflict && inside(geometry.verticalTrack)) !== Boolean(geometry.verticalHover) ||
       hover !== Boolean(geometry.rootHover) || overViewerTitle(x, y) !== Boolean(geometry.viewerHover) || diffHoverRow(x, y) !== (geometry.hoveredDiffRow ?? -1);
   }
   if (action === 'press' && mouse.button === 'left') {
-    if (overTip && !conflict) { copyPath(frame, root); return true; }
+    if (projectCrumbs) { if (crumb) changeProjectRoot(crumb.path); return true; }
+    if (overTip && !conflict) { copyPath(frame, projectRoot()); return true; }
+    if (viewerCrumbs) {
+      if (viewerCrumb) enterProject(resolve('/', viewerCrumb.path));
+      return true;
+    }
     if (overViewerTitle(x, y) && inside(geometry.viewerTooltip)) {
-      copyPath(frame, join(root, view.path));
+      if (!columnsView && !singleFile && inProjectScope(view)) {
+        stopWheel();
+        treeScrolled = false;
+        alignTree(view.path);
+      }
+      copyPath(frame, viewerCopyPath(view.path));
       return true;
     }
     if (overTitle && !conflict) {
@@ -1446,11 +1498,54 @@ function toggleColumns(keepPrefix = false) {
   populateColumns(view.path);
 }
 
+function rootColumns(path) {
+  stopWheel();
+  cancelDividerDrag();
+  setTextPointer(false);
+  columnsView = { columns: [directoryColumn(path)], active: 0, first: 0 };
+  focus = 'tree';
+}
+
+function enterProject(directory) {
+  const path = relative(directory, join(root, view.path));
+  if (!path || path === '..' || path.startsWith('../')) return;
+  stopWheel();
+  cancelDividerDrag();
+  if (view.doc) {
+    docs.delete(view.path);
+    docs.set(path, view.doc);
+  }
+  view.path = path;
+  root = directory;
+  singleFile = false;
+  updatePointer(-1, -1);
+  alignTree(path);
+  startProjectTracking();
+}
+
+function changeProjectRoot(path) {
+  projectBase = path;
+  treeIndex = treeTop = gitTop = 0;
+  treeScrolled = gitScrolled = false;
+  rootPinned = rootHoverSuppressed = false;
+  if (view.path && !inProjectScope(view)) {
+    diffJob?.abort();
+    openID++;
+    view = { type: 'empty' };
+  }
+  scanTree();
+  if (columnsView) rootColumns(path);
+  else focus = 'tree';
+  if (view.path) alignTree(view.path);
+  scheduleRefresh();
+}
+
 function populateColumns(selectedPath) {
-  columnsView = { columns: [directoryColumn('')], active: 0, first: 0 };
-  if (selectedPath) {
-    let path = '';
-    for (const part of selectedPath.split('/')) {
+  const base = projectBase;
+  rootColumns(base);
+  if (selectedPath && selectedPath !== base && (!base || selectedPath.startsWith(base + '/'))) {
+    let path = base;
+    for (const part of selectedPath.slice(base ? base.length + 1 : 0).split('/')) {
       path = join(path, part);
       const { columns, active } = columnsView;
       const index = columns[active].entries.findIndex(entry => entry.path === path);
@@ -1537,7 +1632,9 @@ function layoutColumns(defaultWidth, terminalWidth, height, preview, splitLimit)
   for (let index = state.first; index < columns.length && budget - used >= min; index++) {
     const reserve = preview ? 0 : columnGap;
     const maxRail = Math.min(max, budget - used - reserve);
-    const rail = clamp(width(columns[index]), min, Math.max(min, maxRail));
+    const preferred = width(columns[index]);
+    if (used && preferred > maxRail) break;
+    const rail = Math.min(preferred, Math.max(min, maxRail));
     items.push({ index, offset: used, rail, maxRail });
     used += rail + columnGap;
   }
@@ -1545,6 +1642,55 @@ function layoutColumns(defaultWidth, terminalWidth, height, preview, splitLimit)
   const occupied = used - columnGap;
   for (const item of items) item.maxRail = Math.min(item.maxRail, item.rail + budget - occupied);
   return { items, rows, min, offsets, maxLeft: total - occupied, width: occupied, viewport: occupied, split };
+}
+
+const pathModifier = () => ctrlHeld || altHeld || mouseCtrl || mouseAlt;
+function pathBreadcrumbs(directory, clip, base = '', origin = root) {
+  const absolute = origin === '/';
+  const rootName = basename(origin) || origin;
+  const rootPath = projectPathLabel(origin, homedir());
+  const folders = absolute ? [] : [{ text: rootName, path: '' }];
+  let path = '';
+  for (const part of directory.split('/').filter(Boolean)) {
+    path = join(path, part);
+    folders.push({ text: part, path });
+  }
+  const room = clip.columns - 1;
+  let lead = absolute ? '/' : rootPath.slice(0, -rootName.length);
+  const length = () => widthOf(display(lead + folders.map(part => part.text).join('/')));
+  if (length() > room) lead = '';
+  if (length() > room) {
+    while (folders.length > 1 && length() + 2 > room) folders.shift();
+    if (folders[0]?.path && room >= 4) folders.unshift({ text: '…', path: base, disabled: absolute });
+  }
+  let x = clip.x + 1 + widthOf(display(lead));
+  return {
+    lead,
+    tiles: folders.map(folder => {
+      const width = Math.max(0, Math.min(clip.x + clip.columns - x, widthOf(display(folder.text))));
+      const rect = box(x, clip.y, width, 1);
+      x += width + 1;
+      return { ...folder, rect, enabled: !folder.disabled && (!base || folder.path === base || folder.path.startsWith(base + '/')) };
+    }).filter(tile => tile.rect.columns),
+  };
+}
+
+function drawPathBreadcrumbs(frame, clip, crumbs, x, y) {
+  let hovered;
+  const label = (x, value, fg, bg, bold = false) => text(frame, x, clip.y,
+    truncate(display(value), Math.max(0, clip.x + clip.columns - x)), { fg, bg, bold }, clip);
+  paint(frame, clip, { bg: C.header });
+  label(clip.x + 1, crumbs.lead, C.muted, C.header);
+  for (const tile of crumbs.tiles) {
+    const { rect } = tile;
+    const active = tile.enabled && insideRect(rect, x, y);
+    const bg = active ? C.chip : tile.enabled ? C.active : C.header;
+    paint(frame, rect, { bg });
+    label(rect.x, tile.text, active ? C.mint : tile.enabled ? C.ink : C.muted, bg, active);
+    label(rect.x + rect.columns, '/', C.muted, C.header);
+    if (active) hovered = tile.path;
+  }
+  return hovered;
 }
 
 function drawColumns(frame, pane, { items, rows, min, offsets, maxLeft, viewport, split }) {
@@ -1567,6 +1713,9 @@ function drawColumns(frame, pane, { items, rows, min, offsets, maxLeft, viewport
   const pathLabel = display(projectPathLabel(path, homedir()));
   const clip = geometry.columnsTitle = box(pane.x, pane.y, close.x - pane.x - 1, 1);
   geometry.columnsTitlePath = path;
+  const directory = state.file ? dirname(state.file.path) : columns.at(-1).path;
+  const crumbs = pathBreadcrumbs(directory === '.' ? '' : directory, clip, projectBase);
+  geometry.columnsCrumbs = crumbs.tiles;
   let title = pathLabel;
   if (widthOf(title) >= clip.columns) {
     const parts = pathLabel.split('/');
@@ -1602,7 +1751,26 @@ function drawColumns(frame, pane, { items, rows, min, offsets, maxLeft, viewport
       if (selected || drop) paint(frame, box(start, y, rect.columns, 1), { bg });
       const name = box(start, y, Math.min(end, x + rail - 2) - start, 1);
       if (rename?.column === index && rename.entry.path === entry.path) drawRenameInput(frame, x + 1, y, name, bg);
-      else label(x + 1, y, entry.name, name, C.ink, bg, selected);
+      else {
+        const value = display(entry.name);
+        const right = x + rail - 2;
+        let at = x + 1, width = widthOf(value), from = 0;
+        // Fit to the column itself, then clip the positioned text to the viewport.
+        while (width > right - at && from < value.length) {
+          const next = clusterEnd(clusterAt(value, from));
+          width -= widthOf(value.slice(from, next));
+          from = next;
+        }
+        if (from) at = right - width;
+        while (at < start && from < value.length) {
+          const next = clusterEnd(clusterAt(value, from));
+          at += widthOf(value.slice(from, next));
+          from = next;
+        }
+        if (at < name.x + name.columns && from < value.length) {
+          text(frame, at, y, value.slice(from), { fg: C.ink, bg, bold: selected }, name);
+        }
+      }
       const arrow = x + rail - 2;
       if (!entry.folder && docs.has(entry.path) && dirty(docs.get(entry.path)) && insideRect(inner, x, y)) {
         label(x, y, '•', inner, C.warm, bg, true);
@@ -1617,7 +1785,10 @@ function drawColumns(frame, pane, { items, rows, min, offsets, maxLeft, viewport
   if (rename?.error) label(pane.x + 1, pane.y + pane.rows - 1 - (geometry.menuRows ?? 0), rename.error, pane, C.warm);
   const { x, y } = frame.pointer;
   geometry.columnsHover = !rename && !conflict && !dividerDrag && insideRect(clip, x, y);
-  if (geometry.columnsHover) {
+  geometry.columnsCrumbsActive = geometry.columnsHover && pathModifier();
+  if (geometry.columnsCrumbsActive) {
+    geometry.columnCrumbHover = drawPathBreadcrumbs(frame, clip, crumbs, x, y);
+  } else if (geometry.columnsHover) {
     const room = clip.columns - 3;
     const value = copiedPath === path ? 'Copied' : widthOf(pathLabel) <= room ? pathLabel : `…/${display(basename(path))}`;
     const tip = box(clip.x, clip.y, Math.min(clip.columns, widthOf(value) + 3), 1);
@@ -1646,7 +1817,7 @@ function drawRenameInput(frame, x, y, clip, bg) {
 function clickBlankProject(mouse, column) {
   const viewState = columnsView;
   const list = column === undefined ? undefined : viewState.columns[column];
-  const dir = list?.path ?? '';
+  const dir = list?.path ?? projectBase;
   const { x, y } = mouse;
   const now = Date.now(), previous = blankClick;
   blankClick = { viewState, dir, x, y, now };
@@ -1828,7 +1999,7 @@ function projectHit(x, y) {
     return { entry: list.entries[list.top + y - hit.rect.y], directory: list.path };
   }
   if (insideRect(geometry?.projectPane, x, y) && y > geometry.projectPane.y) {
-    return { entry: files[treeTop + y - geometry.projectPane.y - 1], directory: '' };
+    return { entry: files[treeTop + y - geometry.projectPane.y - 1], directory: projectBase };
   }
 }
 
@@ -1968,12 +2139,13 @@ function columnsKey(key) {
       const index = list.top + y - hit.rect.y;
       if (!list.entries[index]) { clickBlankProject(key.mouse, hit.index); return true; }
       blankClick = undefined;
-      const now = Date.now(), previous = state.click;
-      if (state.file?.path === list.entries[index].path && previous?.column === hit.index && previous.index === index && now - previous.time < 400) {
-        openColumnFile();
-      } else {
+      const entry = list.entries[index], now = Date.now(), previous = state.click;
+      const count = previous?.path === entry.path && now - previous.time < 400 ? previous.count + 1 : 1;
+      if (entry.folder && count === 3) changeProjectRoot(entry.path);
+      else if (!entry.folder && count === 2) openColumnFile();
+      else {
         selectColumn(hit.index, index);
-        state.click = { column: hit.index, index, time: now };
+        state.click = { path: entry.path, count, time: now };
       }
       return true;
     }
@@ -2213,10 +2385,14 @@ function prefixItems(projectVisible = Boolean(geometry?.projectPane.columns)) {
     ['Enter', 'Rename', '', startRename],
   ];
   const items = [];
+  if (!singleFile) items.push(['P', 'Columns', 'p', () => toggleColumns(true), Boolean(columnsView)]);
   if (!singleFile) items.push(['F', 'Filter', 'f', toggleChangeFilter, Boolean(filterReads)]);
   if (!singleFile) items.push(['M', 'Zoom', 'm', toggleZoom, zoomed]);
-  if (!singleFile) items.push(['P', 'Columns', 'p', () => toggleColumns(true), Boolean(columnsView)]);
-  if (selectedProjectEntry(projectVisible)) items.push(['D', 'Delete', 'd', deleteSelected, Boolean(deleteArmed)]);
+  if (!columnsView && view.type === 'editor') {
+    items.push(['S', 'Save', 's', () => save(view.doc)]);
+    if (view.doc.undo.length) items.push(['Z', 'Undo', 'z', frame => applyEditorKey({ name: 'char', base: 'z', ctrl: true }, frame)]);
+    items.push(['G', 'Go to line', 'g', () => { prompt = { value: '' }; if (prefixMode) togglePrefix(); }]);
+  }
   if (!columnsView && (view.type === 'editor' || view.type === 'diff' && view.patch)) {
     items.push(['/', 'Find', '/', openFind]);
     if (lastQuery) {
@@ -2224,14 +2400,10 @@ function prefixItems(projectVisible = Boolean(geometry?.projectPane.columns)) {
       items.push(['Shift+N', 'Previous match', 'N', () => stepSearch(-1)]);
     }
   }
+  if (view.type === 'editor' && view.doc.redo.length) items.push(['R', 'Redo', 'r', () => { redo(view.doc); reveal(view.doc); }]);
+  if (selectedProjectEntry(projectVisible)) items.push(['D', 'Delete', 'd', deleteSelected, Boolean(deleteArmed)]);
   if (!columnsView && focus === 'tree' && projectVisible && files[treeIndex]) items.push(['Enter', 'Rename', '', startRename]);
   if (nextUnread()) items.push(['U', 'Next unread', 'u', openNextChange]);
-  if (!columnsView && view.type === 'editor') {
-    items.push(['S', 'Save', 's', () => save(view.doc)]);
-    if (view.doc.undo.length) items.push(['Z', 'Undo', 'z', frame => applyEditorKey({ name: 'char', base: 'z', ctrl: true }, frame)]);
-    if (view.doc.redo.length) items.push(['R', 'Redo', 'r', () => { redo(view.doc); reveal(view.doc); }]);
-    items.push(['G', 'Go to line', 'g', () => { prompt = { value: '' }; if (prefixMode) togglePrefix(); }]);
-  }
   return items;
 }
 function jumpToPrompt() {
@@ -2250,6 +2422,8 @@ function keys(key, frame) {
     message = '';
   }
   if (key.mouse) {
+    mouseCtrl = key.ctrl;
+    mouseAlt = key.alt;
     if (key.mouse.action === 'press') fileNotice = undefined;
     const handled = handleEntryDrag(key.mouse, frame);
     if (handled !== undefined) return handled;
@@ -2279,8 +2453,15 @@ function keys(key, frame) {
       const divider = handleDividerMouse(key.mouse);
       if (divider !== undefined) return divider;
       const overTitle = insideRect(geometry?.columnsTitle, x, y);
-      if (overTitle && action === 'press' && key.mouse.button === 'left') { copyPath(frame, geometry.columnsTitlePath); return true; }
-      if (overTitle !== Boolean(geometry?.columnsHover) && (action === 'move' || action === 'drag')) {
+      const breadcrumbs = overTitle && pathModifier();
+      const crumb = breadcrumbs && geometry.columnsCrumbs.find(tile => tile.enabled && insideRect(tile.rect, x, y));
+      if (overTitle && action === 'press' && key.mouse.button === 'left') {
+        if (crumb) populateColumns(crumb.path);
+        else if (!breadcrumbs) copyPath(frame, geometry.columnsTitlePath);
+        return true;
+      }
+      if ((overTitle !== Boolean(geometry?.columnsHover) || breadcrumbs !== Boolean(geometry?.columnsCrumbsActive) ||
+          (crumb ? crumb.path : undefined) !== geometry?.columnCrumbHover) && (action === 'move' || action === 'drag')) {
         updatePointer(x, y);
         return true;
       }
@@ -2389,7 +2570,7 @@ function keys(key, frame) {
 }
 
 function setCtrlHeld(held) {
-  if (!held) prefixChord = false;
+  if (!held) { prefixChord = false; mouseCtrl = false; }
   if (ctrlHeld === held) return;
   ctrlHeld = held;
   if (dividerDrag) writeGuide();
@@ -2472,9 +2653,14 @@ if (process.stdin.isTTY) {
   process.stdin.on('data', chunk => {
     for (const key of reader.read(decoder.decode(chunk, { stream: true }))) {
       if (key.name === 'ctrl') setCtrlHeld(key.event !== 'release');
-      else if (key.name === 'blur') {
+      else if (key.name === 'alt') {
+        altHeld = key.event !== 'release';
+        if (!altHeld) mouseAlt = false;
+        if (geometry?.columnsHover || geometry?.rootHover || geometry?.projectCrumbsActive || singleFile && geometry?.viewerHover) app.redraw();
+      } else if (key.name === 'blur') {
+        altHeld = mouseAlt = false;
         app.frame.pointer.x = app.frame.pointer.y = -1;
-        if (rootPinned || geometry?.rootHover || geometry?.viewerHover) { rootPinned = rootHoverSuppressed = false; app.redraw(); }
+        if (rootPinned || geometry?.rootHover || geometry?.viewerHover || geometry?.columnsHover || geometry?.projectCrumbsActive) { rootPinned = rootHoverSuppressed = false; app.redraw(); }
         if (dividerDrag) { cancelDividerDrag(); app.redraw(); }
         setTextPointer(false);
         setCtrlHeld(false);
@@ -2493,7 +2679,7 @@ if (process.stdout.isTTY) {
     process.stdout.write('\x1b[0 q\x1b]112\x1b\\');
   });
 }
-if (!singleFile) {
+function startProjectTracking() {
   const dotGit = join(root, '.git');
   const metadata = statSync(dotGit, { throwIfNoEntry: false });
   if (metadata?.isDirectory()) {
@@ -2505,3 +2691,4 @@ if (!singleFile) {
   }
   void refresh();
 }
+if (!singleFile) startProjectTracking();

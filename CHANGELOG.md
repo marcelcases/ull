@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.1.8
+
+- Navigate through clickable path segments with Ctrl or Option.
+- Triple-click a folder in Columns to make it the project root.
+- Open a project from a standalone file without losing unsaved edits.
+- Click the viewer title to copy its path and reveal the file in Project.
+- Scroll columns without rearranging names; preserve name endings in narrow columns.
+- Detect 13 languages by content when the filename provides no match.
+- Reorder Prefix shortcuts and show match navigation after Find.
+
 ## v0.1.7
 
 - Create files, move entries by dragging, and confirm permanent deletion with a second `D`.
