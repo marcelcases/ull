@@ -31,6 +31,8 @@ Use `ull --version` (`-v`) to check the installed version, `ull --update` (`-u`)
 
 Press `Ctrl+B` for shortcuts. Use the columns button in Project or `Ctrl+B`, then `P` to toggle column browsing. Select a file to preview it and press `Space` to open it in the normal layout. Press `Enter` to rename a selected file or folder in Project or Columns. Drag the column dividers to resize. In Git projects, Changes shows the current branch.
 
+In the editor, `Ctrl+C` copies and `Ctrl+X` cuts the selection or current line. Prefix also offers `C Copy` and `X Cut`. Paste with your terminal's shortcut (`Cmd+V` on macOS, often `Ctrl+Shift+V` on Linux). With no selection, a whole line copied or cut in the current session pastes above the cursor line. `Ctrl+Shift+K` deletes the current line without copying it. Hold `Alt` or `Option` while dragging to select a rectangle. Press `Ctrl+D` to quit.
+
 Dotfiles and dotfolders are hidden by default. Press `Ctrl+B`, then `.` to toggle them in Project and Columns.
 
 Hold `Ctrl` or `Option` over a path to navigate its folders, including from standalone file mode. Triple-click a folder in Columns to make it the project root.

@@ -236,7 +236,8 @@ with tempfile.TemporaryDirectory() as tmp:
 
         os.write(master, b'\x02')  # Ctrl+B opens Prefix.
         read(.35)
-        assert any('Find' in line and 'Go to line' in line for line in rows())
+        prefix = '\n'.join(rows())
+        assert 'Go to line' in prefix and 'Find' in prefix
         capture('prefix')
 
         os.write(master, b'/timeout')

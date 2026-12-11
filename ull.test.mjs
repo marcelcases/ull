@@ -14,6 +14,51 @@ import { resizeGuide } from './resize-guide.mjs';
 import { literalSearch, lowerBound } from './search.mjs';
 import { detectLanguage } from './language.mjs';
 
+test('copy without a selection includes the current line and a trailing newline', () => {
+  const doc = { value: 'first\nlast', cursor: 8, anchor: 8 };
+  let copied;
+  assert.ok(edit(doc, { base: 'c', ctrl: true }, text => { copied = text; }));
+  assert.equal(copied, 'last\n');
+  assert.equal(doc.cursor, 8);
+  assert.equal(doc.value, 'first\nlast');
+});
+
+test('line clipboard pastes above the cursor while ordinary text uses the selection', () => {
+  const clipboard = {};
+  const doc = { value: 'first\nsecond\nlast', cursor: 8, anchor: 8, undo: [], redo: [] };
+  let copied;
+  const copy = text => { copied = text; };
+  assert.ok(edit(doc, { base: 'x', ctrl: true }, copy, clipboard));
+  assert.equal(copied, 'second\n');
+  assert.equal(doc.value, 'first\nlast');
+  doc.cursor = doc.anchor = 8;
+  assert.ok(edit(doc, { name: 'paste', text: 'second' }, copy, clipboard));
+  assert.equal(doc.value, 'first\nsecond\nlast');
+  assert.equal(doc.cursor, 15);
+  doc.anchor = 13;
+  assert.ok(edit(doc, { base: 'x', ctrl: true }, copy, clipboard));
+  assert.equal(copied, 'la');
+  assert.equal(clipboard.line, undefined);
+  assert.ok(edit(doc, { name: 'paste', text: 'second\n' }, copy, clipboard));
+  assert.equal(doc.value, 'first\nsecond\nsecond\nst');
+  assert.ok(edit(doc, { base: 'k', ctrl: true, shift: true }, copy, clipboard));
+  assert.equal(doc.value, 'first\nsecond\nsecond');
+  assert.equal(copied, 'la');
+});
+
+test('rectangular selections copy and replace rows independently in one undo step', () => {
+  const value = 'a界cd\n12345\nx\nend';
+  const doc = { value, cursor: 9, anchor: 9, undo: [], redo: [], rectangle: { row: 2, col: 3, endRow: 0, endCol: 1 } };
+  let copied;
+  assert.ok(edit(doc, { base: 'c', ctrl: true }, text => { copied = text; }));
+  assert.equal(copied, '界\n23\n');
+  assert.ok(edit(doc, { name: 'paste', text: 'A\nB\nC' }));
+  assert.equal(doc.value, 'aAcd\n1B45\nxC\nend');
+  assert.equal(doc.undo.length, 1);
+  assert.ok(edit(doc, { base: 'z', ctrl: true }));
+  assert.equal(doc.value, value);
+});
+
 test('project listings show dotfiles by default and can hide them recursively', t => {
   const root = mkdtempSync(join(tmpdir(), 'ull-hidden-'));
   t.after(() => rmSync(root, { force: true, recursive: true }));
@@ -138,7 +183,7 @@ test('redo, delete line, reindent and word or line selection follow the cursor',
   const row = 'Xalpha beta\n'.length;
   gotoLine(doc, 2);
   doc.anchor = row + 3;
-  assert.ok(edit(doc, reader.read('\x18')[0], () => assert.fail('Delete line must not copy')));
+  assert.ok(edit(doc, reader.read('\x1b[107;6u')[0], () => assert.fail('Delete line must not copy')));
   assert.equal(doc.value, 'Xalpha beta\nthird\n');
   edit(doc, reader.read('\x1a')[0], copy);
   assert.equal(doc.value, 'Xalpha beta\nsecond line\nthird\n');

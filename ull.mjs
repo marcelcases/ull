@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { watch, statSync, readFileSync, lstatSync, linkSync, unlinkSync, mkdirSync, renameSync, rmdirSync, openSync, closeSync, rmSync } from 'node:fs';
 import { runApp, paint, text, truncate, widthOf, clusterAt, clusterEnd, createKeyReader } from 'tui';
 import { tree, scanProject, git, diff, parseStatus, gitStatusLabel, gitStatusColors, projectPathLabel } from './project.mjs';
-import { clean, display, readDocument, syncDocument, saveDocument, SaveConflict, layout, indexAt, seekCell, edit, redo, selectWord, selectLine, gotoLine, moveSelection } from './editor.mjs';
+import { clean, display, readDocument, syncDocument, saveDocument, SaveConflict, layout, indexAt, seekCell, edit, redo, selectWord, selectLine, gotoLine, moveSelection, rectangleRange } from './editor.mjs';
 import { drawCorners, drawPill, drawZoomIcon, drawColumnsIcon, drawFourWayIcon, drawFilterIcon, drawFolderChevron, probeGraphics } from './corners.mjs';
 import { groupChanges, sortChanges, parsePatch, visiblePatch, createInbox, createLocalChanges } from './review.mjs';
 import { lastEdited } from './time.mjs';
@@ -71,6 +71,7 @@ const treeWheel = { get top() { return treeTop; }, set top(value) { treeTop = va
 const gitWheel = { get top() { return gitTop; }, set top(value) { gitTop = value; gitScrolled = true; } };
 let message = '', isGit = false, first = true, branch = '', columnsView;
 let filterReads, showHidden = false;
+const clipboard = {};
 let railRatio, projectRatio, dividerDrag, dividerClick, blankClick, rename, deleteArmed, entryDrag, fileNotice;
 const guide = resizeGuide();
 const unreadChange = entry => isGit ? inbox.isUnread(entry.path) : entry.unread;
@@ -568,10 +569,8 @@ function draw(frame) {
     view.widest = widest;
   }
   const diffOverflow = view.content ? Math.max(0, view.widest - codeColumns) : 0;
-  const hasHorizontal = editor ? editor.widest > editorColumns(rows) : diffOverflow > 0;
-  const bodyRows = Math.max(0, rows - Number(hasHorizontal && Boolean(find || prompt)));
-  const body = box(mainX, top + 1, mainPane.columns, bodyRows);
-  const columns = editor ? editorColumns(bodyRows) : codeColumns;
+  const body = box(mainX, top + 1, mainPane.columns, rows);
+  const columns = editor ? editorColumns(rows) : codeColumns;
   const maxLeft = editor ? Math.max(0, editor.widest - columns) : diffOverflow;
   const surface = doc ?? (view.content ? view : undefined);
   if (surface) surface.left = clamp(surface.left ?? 0, 0, maxLeft);
@@ -607,12 +606,12 @@ function draw(frame) {
       paint(frame, box(pane.x, pane.y, pane.columns, 1), { bg: C.header });
       label(left + 1, pane.y, title, C.ink, true, pane === gitPane ? box(left, gitY, countX - left, 1) : geometry.projectTitle, C.header);
     }
-    chip(browse, frame.graphics ? ' ' : '▌▌▌');
+    chip(browse, frame.graphics ? ' ' : 'Cols');
     if (frame.graphics) drawColumnsIcon(frame, browse.x + 1, top, C.chip, C.ink);
     const branchX = left + 10;
     if (branch && countX - branchX >= 4) label(branchX, gitY, branch, C.muted, false, box(branchX, gitY, countX - branchX - 1, 1), C.header);
     const [filterBg, filterFg] = toggleColors(filterReads);
-    chip(filter, frame.graphics ? ' ' : '≡', filterBg, filterFg);
+    chip(filter, frame.graphics ? ' ' : 'Filt', filterBg, filterFg);
     if (frame.graphics) drawFilterIcon(frame, filter.x + 1, gitY, filterBg, filterFg);
     geometry.changeFilter = filter;
     chip(box(countX, gitY, countWidth, 1), count);
@@ -646,7 +645,7 @@ function draw(frame) {
       if (file.folder && frame.graphics) drawFolderChevron(frame, left + widthOf(prefix) - 1, y, expanded.has(file.path), bg, C.chevron);
     };
     files.slice(treeTop, treeTop + projectRows).forEach((file, i) => {
-      const disclosure = file.folder ? frame.graphics ? '  ' : expanded.has(file.path) ? '⌄ ' : '› ' : '';
+      const disclosure = file.folder ? frame.graphics ? '  ' : expanded.has(file.path) ? 'v ' : '> ' : '';
       row(top + 1 + i, file, '  '.repeat(Math.min(file.depth, 6)) + disclosure, !fromGit && view.path === file.path, C.muted);
     });
     gitList.slice(gitTop, gitTop + gitRows).forEach((file, i) => {
@@ -671,6 +670,15 @@ function draw(frame) {
     const target = entryDrag.target;
     label(left + 1, h - 1 - menuRows, target !== undefined ? `Move ${entryDrag.entry.name} → ${target || basename(root)}` : 'Drop onto a folder', C.mint);
   }
+  if (graphicsNotice && Date.now() < graphicsNotice) {
+    const title = 'Kitty Graphics unavailable', detail = 'Graphics may look wrong.';
+    const width = Math.min(right - left, widthOf(title) + 2);
+    const toast = box(right - width, h - 2 - Math.max(menuRows, Number(Boolean(find || prompt))), width, 2);
+    paint(frame, toast, { bg: C.warm });
+    label(toast.x + 1, toast.y, title, C.gap, true, toast, C.warm);
+    label(toast.x + 1, toast.y + 1, detail, C.gap, false, toast, C.warm);
+    if (frame.cursor && insideRect(toast, frame.cursor.x, frame.cursor.y)) frame.cursor = null;
+  }
   if (showViewer) updatePointer(frame.pointer.x, frame.pointer.y);
 
   function drawViewer() {
@@ -688,7 +696,7 @@ function draw(frame) {
   }
   const name = view.path ?? '';
   const unsaved = doc && dirty(doc);
-  const badge = unsaved ? columnsView ? '● Unsaved' : '● Unsaved · Ctrl+S' : doc?.conflict ? 'Changed on disk' : '';
+  const badge = columnsView ? '' : unsaved ? '● Unsaved · Ctrl+S' : doc?.conflict ? 'Changed on disk' : '';
   const zoomButton = box(right - 5, top, 4, 1);
   const canZoom = !singleFile && !columnsView;
   const controlsEnd = canZoom ? zoomButton.x - 1 : right - 1;
@@ -697,14 +705,14 @@ function draw(frame) {
   paint(frame, box(mainX, top, mainPane.columns, 1), { bg: mainHeader });
   if (canZoom) {
     const [zoomBg, zoomFg] = toggleColors(zoomed);
-    chip(zoomButton, frame.graphics ? ' ' : zoomed ? '❐' : '⛶', zoomBg, zoomFg);
+    chip(zoomButton, frame.graphics ? ' ' : 'Zoom', zoomBg, zoomFg);
     if (frame.graphics) drawZoomIcon(frame, zoomButton.x + 1, top, zoomed, zoomBg, zoomFg);
     geometry.zoomButton = zoomButton;
   }
   const showBadge = badge && badgeX > mainX + 6;
   let titleEnd = showBadge ? badgeX - 1 : controlsEnd;
   let ageNext;
-  const age = view.type !== 'diff-cleared' && lastEdited(view.mtime);
+  const age = !columnsView && view.type !== 'diff-cleared' && lastEdited(view.mtime);
   function placeAge(end, minX) {
     if (!age) return;
     const value = [age.text, age.compact].filter(Boolean).map(s => `Last edited ${s}`).find(s => widthOf(s) <= end - minX);
@@ -714,8 +722,8 @@ function draw(frame) {
     ageNext = age.next;
     return x;
   }
-  const next = nextUnread();
-  if (fromChanges() && titleEnd - mainX >= 15) {
+  const next = !columnsView && nextUnread();
+  if (!columnsView && fromChanges() && titleEnd - mainX >= 15) {
     let infoEnd = titleEnd;
     if (next && infoEnd - mainX >= 17) {
       const nextWidth = mainPane.columns < 55 ? 6 : 8;
@@ -741,9 +749,9 @@ function draw(frame) {
     if (ageX !== undefined) titleEnd = ageX - 1;
   }
   scheduleAge(ageNext);
-  const title = basename(name);
+  const title = columnsView ? 'Preview' : basename(name);
   const titleClip = box(mainX, top, titleEnd - mainX, 1);
-  if (title) {
+  if (title && !columnsView) {
     geometry.viewerTitle = titleClip;
     geometry.viewerName = box(mainX + 1, top, Math.min(widthOf(display(title)), titleClip.columns - 1), 1);
   }
@@ -758,13 +766,15 @@ function draw(frame) {
     const colors = highlighted(doc, lines);
     const matches = visibleSearch();
     const searchBg = index => matchBackground(matches, index);
-    const low = Math.min(doc.cursor, doc.anchor), high = Math.max(doc.cursor, doc.anchor);
+    const selection = [Math.min(doc.cursor, doc.anchor), Math.max(doc.cursor, doc.anchor)];
+    const rectangle = !columnsView && doc.rectangle;
     for (let i = doc.top; i < Math.min(lines.length, doc.top + body.rows); i++) {
       const y = body.y + i - doc.top;
       const baseBg = i === row && editing ? C.line : C.canvas;
       if (i === row && editing) paint(frame, box(mainX, y, body.columns, 1), { bg: baseBg });
       label(mainX + 1, y, String(i + 1).padStart(4), C.muted, false, frame.rect, baseBg);
       let x = 0, offset = offsets[i];
+      const [low, high] = rectangle ? rectangleRange(rectangle, lines[i], i, offset) ?? [0, 0] : selection;
       if (!lines[i] && i + 1 < lines.length && doc.left === 0 && low <= offset && offset < high) {
         paint(frame, box(gutter, y, 1, 1), { bg: C.selection });
       }
@@ -903,7 +913,7 @@ function draw(frame) {
   } else if (view.error) {
     label(mainX + 1, body.y + Math.floor(body.rows / 2), view.error, C.warm, false, body);
   }
-  if (maxLeft > 0 && !conflict && !menuVisible()) {
+  if (maxLeft > 0 && !find && !prompt && !conflict && !menuVisible()) {
     const track = box(doc ? gutter : diffGutter, h - 1, columns, 1);
     const thumb = Math.max(1, Math.min(columns - 1, Math.round(columns * columns / (columns + maxLeft))));
     const travel = columns - thumb;
@@ -1243,6 +1253,7 @@ function viewerCopyPath(path) {
   return projectBase && inProjectScope({ path }) ? path.slice(projectBase.length + 1) : path;
 }
 function copyPath(frame, path) {
+  clipboard.line = undefined;
   frame.copy(path);
   copiedPath = path;
   clearTimeout(copyTimer);
@@ -1405,7 +1416,16 @@ function click(mouse, frame) {
       const { doc } = view, { lines, offsets } = layout(doc);
       view.editing = true;
       const line = clamp(doc.top + y - body.y, 0, lines.length - 1);
-      const offset = offsets[line] + indexAt(lines[line], Math.max(0, x - gutter + doc.left));
+      const col = Math.max(0, x - gutter + doc.left);
+      const offset = offsets[line] + indexAt(lines[line], col);
+      if ((mouseAlt || altHeld) && x >= gutter) {
+        multiClick.count = 0;
+        doc.cursor = doc.anchor = offset;
+        doc.rectangle = { row: line, col, endRow: line, endCol: col };
+        textDrag = { view, rectangle: doc.rectangle };
+        return true;
+      }
+      doc.rectangle = undefined;
       const lo = Math.min(doc.anchor, doc.cursor), hi = Math.max(doc.anchor, doc.cursor);
       const linewise = offsets.includes(lo) && (offsets.includes(hi) || hi === doc.value.length);
       const inSelection = lo <= offset && offset < hi || linewise && lo <= offsets[line] && offsets[line] < hi;
@@ -1449,8 +1469,15 @@ function handleTextDrag(mouse, body, gutter) {
   const { x, y, action } = mouse, drag = textDrag;
   if (columnsView || view.type !== 'editor' || view !== drag.view) { textDrag = undefined; return true; }
   const { doc } = view;
+  if (drag.rectangle && doc.rectangle !== drag.rectangle) { textDrag = undefined; return true; }
   if (action === 'release') {
     textDrag = undefined;
+    if (drag.rectangle) {
+      const rect = drag.rectangle;
+      updateRectangle(doc, rect, body, gutter, x, y);
+      if (rect.row === rect.endRow && rect.col === rect.endCol) doc.rectangle = undefined;
+      return true;
+    }
     if (drag.move?.active && insideRect(body, x, y)) {
       const target = textDropTarget(doc, drag.move, body, gutter, x, y);
       if (moveSelection(doc, target.offset, drag.move.linewise)) {
@@ -1467,8 +1494,16 @@ function handleTextDrag(mouse, body, gutter) {
   if (drag.move) {
     if (drag.move.x !== x || drag.move.y !== y) drag.move.active = true;
     if (drag.move.active) drag.move.target = textDropTarget(doc, drag.move, body, gutter, x, y);
-  } else doc.cursor = textDropTarget(doc, {}, body, gutter, x, y).offset;
+  } else if (drag.rectangle) updateRectangle(doc, drag.rectangle, body, gutter, x, y);
+  else doc.cursor = textDropTarget(doc, {}, body, gutter, x, y).offset;
   return true;
+}
+
+function updateRectangle(doc, rectangle, body, gutter, x, y) {
+  const { lines, offsets } = layout(doc);
+  rectangle.endRow = clamp(doc.top + y - body.y, 0, lines.length - 1);
+  rectangle.endCol = Math.max(0, x - gutter + doc.left);
+  doc.anchor = doc.cursor = offsets[rectangle.endRow] + indexAt(lines[rectangle.endRow], rectangle.endCol);
 }
 
 function save(doc, approved) {
@@ -1756,7 +1791,7 @@ function drawColumns(frame, pane, { items, rows, min, offsets, maxLeft, viewport
   paint(frame, close, { bg: C.ink });
   drawPill(frame, close, C.header, C.ink);
   if (frame.graphics) drawColumnsIcon(frame, close.x + 1, close.y, C.ink, C.header);
-  else label(close.x, close.y, '▌▌▌', close, C.header, C.ink, true);
+  else label(close.x, close.y, 'Cols', close, C.header, C.ink, true);
   for (const { index, offset, rail, maxRail } of items) {
     const x = pane.x + offset;
     const list = columns[index];
@@ -1806,7 +1841,7 @@ function drawColumns(frame, pane, { items, rows, min, offsets, maxLeft, viewport
       }
       if (entry.folder && insideRect(inner, arrow, y)) {
         if (frame.graphics) drawFolderChevron(frame, arrow, y, false, bg, C.chevron);
-        else label(arrow, y, '›', inner, C.chevron, bg);
+        else label(arrow, y, '>', inner, C.chevron, bg);
       }
     });
   }
@@ -2135,6 +2170,31 @@ function renameKey(key) {
   return true;
 }
 
+const typeSelectTimeout = 1000;
+const typeSelectText = value => value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase();
+
+function typeSelectColumn(state, list, key) {
+  const now = Date.now();
+  const previous = state.typeSelect;
+  const query = previous?.list === list && now - previous.time < typeSelectTimeout ? previous.query : '';
+  const tab = key.name === 'tab';
+  if (!tab && (key.name !== 'char' || !key.text || key.base === 'space' && !query)) return false;
+  if (tab && !query) return false;
+  const prefix = tab ? query : query + typeSelectText(key.text);
+  state.typeSelect = { list, query: prefix, time: now };
+  if (!prefix) return true;
+  const entries = list.entries;
+  const step = tab && key.shift ? -1 : 1;
+  for (let i = 0; i < entries.length; i++) {
+    const index = tab ? (list.selected + step * (i + 1) + entries.length) % entries.length : i;
+    if (typeSelectText(entries[index].name).startsWith(prefix)) {
+      if (index !== list.selected) selectColumn(state.active, index);
+      break;
+    }
+  }
+  return true;
+}
+
 function columnsKey(key) {
   const state = columnsView;
   if (key.mouse) {
@@ -2165,8 +2225,15 @@ function columnsKey(key) {
       return true;
     }
     if (left) {
+      state.typeSelect = undefined;
       const index = list.top + y - hit.rect.y;
-      if (!list.entries[index]) { clickBlankProject(key.mouse, hit.index); return true; }
+      if (!list.entries[index]) {
+        state.active = hit.index;
+        state.click = undefined;
+        focus = 'tree';
+        clickBlankProject(key.mouse, hit.index);
+        return true;
+      }
       blankClick = undefined;
       const entry = list.entries[index], now = Date.now(), previous = state.click;
       const count = previous?.path === entry.path && now - previous.time < 400 ? previous.count + 1 : 1;
@@ -2181,13 +2248,15 @@ function columnsKey(key) {
     return false;
   }
   const { name, ctrl, base } = key;
-  if (ctrl && (base === 'd' || base === 'c')) { if (key.event !== 'repeat') requestQuit(); return true; }
+  if (ctrl && base === 'd') { if (key.event !== 'repeat') requestQuit(); return true; }
   if (key.event === 'release') return false;
   quitArmed = false;
   message = '';
   if (name === 'escape') { toggleColumns(); return true; }
   const { active, columns } = state;
   const list = columns[active];
+  if (!prefixMode && !key.ctrl && !key.alt && typeSelectColumn(state, list, key)) return true;
+  state.typeSelect = undefined;
   if (name === 'left' && active > 0) {
     state.active--; state.first = Math.min(state.first, state.active); state.reveal = true;
   } else if (name === 'enter' || name === 'newline') {
@@ -2227,7 +2296,7 @@ function requestQuit() {
   else app.exit();
 }
 function applyEditorKey(key, frame) {
-  if (!edit(view.doc, key, frame.copy)) return false;
+  if (!edit(view.doc, key, frame.copy, clipboard)) return false;
   message = '';
   reveal(view.doc);
   return true;
@@ -2274,6 +2343,7 @@ function showMatch(state, index) {
     focus = 'main';
     return;
   }
+  doc.rectangle = undefined;
   doc.cursor = doc.anchor = index;
   focus = 'main';
   state.view.editing = true;
@@ -2310,9 +2380,18 @@ function runSearch(state, query, direction = 0) {
 }
 function openFind() {
   const { doc } = view;
-  if (!doc || doc.cursor === doc.anchor) return startSearch(lastQuery);
-  const start = Math.min(doc.cursor, doc.anchor), end = Math.max(doc.cursor, doc.anchor);
-  const query = Array.from(doc.value.slice(start, end)).slice(0, 1024).join('');
+  if (!doc || !doc.rectangle && doc.cursor === doc.anchor) return startSearch(lastQuery);
+  let start, end;
+  if (doc.rectangle) {
+    const { lines, offsets } = layout(doc);
+    const row = Math.min(doc.rectangle.row, doc.rectangle.endRow);
+    [start, end] = rectangleRange(doc.rectangle, lines[row], row, offsets[row]);
+  } else {
+    start = Math.min(doc.cursor, doc.anchor);
+    const newline = doc.value.indexOf('\n', start);
+    end = Math.min(Math.max(doc.cursor, doc.anchor), newline < 0 ? doc.value.length : newline);
+  }
+  const query = Array.from(doc.value.slice(start, Math.min(end, start + 2048))).slice(0, 1024).join('');
   startSearch(query, true, 0, start);
 }
 function startSearch(query = '', open = true, direction = 0, origin) {
@@ -2404,6 +2483,14 @@ function searchKey(key) {
   }
   return true;
 }
+function copyEditorText(frame) {
+  if (!columnsView && view.type === 'editor') edit(view.doc, { base: 'c', ctrl: true }, frame.copy, clipboard);
+}
+function editorClipboardCommand(base, frame) {
+  if (base === 'c') copyEditorText(frame);
+  else applyEditorKey({ base, ctrl: true }, frame);
+  if (prefixMode) togglePrefix();
+}
 function prefixItems(projectVisible = Boolean(geometry?.projectPane.columns)) {
   if (conflict) return [];
   const items = singleFile ? [] : [
@@ -2413,7 +2500,7 @@ function prefixItems(projectVisible = Boolean(geometry?.projectPane.columns)) {
   if (columnsView) return [
     ...items,
     ...(selectedProjectEntry() ? [['D', 'Delete', 'd', deleteSelected, Boolean(deleteArmed)]] : []),
-    ['✥', 'Select', ''],
+    [graphics ? '✥' : '←→↑↓', 'Select', ''],
     ['Space', 'Open', '', () => columnsKey({ name: 'space' })],
     ['Enter', 'Rename', '', startRename],
   ];
@@ -2422,8 +2509,14 @@ function prefixItems(projectVisible = Boolean(geometry?.projectPane.columns)) {
   if (!columnsView && view.type === 'editor') {
     items.push(['S', 'Save', 's', () => save(view.doc)]);
     if (view.doc.undo.length) items.push(['Z', 'Undo', 'z', frame => applyEditorKey({ name: 'char', base: 'z', ctrl: true }, frame)]);
-    items.push(['G', 'Go to line', 'g', () => { prompt = { value: '' }; if (prefixMode) togglePrefix(); }]);
   }
+  if (view.type === 'editor') items.push(['C', 'Copy', 'c', frame => editorClipboardCommand('c', frame)],
+    ['X', 'Cut', 'x', frame => editorClipboardCommand('x', frame)]);
+  if (view.type === 'editor' && view.doc.redo.length) items.push(['R', 'Redo', 'r', () => { redo(view.doc); reveal(view.doc); }]);
+  if (selectedProjectEntry(projectVisible)) items.push(['D', 'Delete', 'd', deleteSelected, Boolean(deleteArmed)]);
+  if (!columnsView && focus === 'tree' && projectVisible && files[treeIndex]) items.push(['Enter', 'Rename', '', startRename]);
+  if (nextUnread()) items.push(['U', 'Next unread', 'u', openNextChange]);
+  if (view.type === 'editor') items.push(['G', 'Go to line', 'g', () => { prompt = { value: '' }; if (prefixMode) togglePrefix(); }]);
   if (!columnsView && (view.type === 'editor' || view.type === 'diff' && view.patch)) {
     items.push(['/', 'Find', '/', openFind]);
     if (lastQuery) {
@@ -2431,10 +2524,6 @@ function prefixItems(projectVisible = Boolean(geometry?.projectPane.columns)) {
       items.push(['Shift+N', 'Previous match', 'N', () => stepSearch(-1)]);
     }
   }
-  if (view.type === 'editor' && view.doc.redo.length) items.push(['R', 'Redo', 'r', () => { redo(view.doc); reveal(view.doc); }]);
-  if (selectedProjectEntry(projectVisible)) items.push(['D', 'Delete', 'd', deleteSelected, Boolean(deleteArmed)]);
-  if (!columnsView && focus === 'tree' && projectVisible && files[treeIndex]) items.push(['Enter', 'Rename', '', startRename]);
-  if (nextUnread()) items.push(['U', 'Next unread', 'u', openNextChange]);
   return items;
 }
 function runPrefixCommand(command, key, frame) {
@@ -2452,6 +2541,11 @@ function jumpToPrompt() {
 
 function keys(key, frame) {
   if (rename) return renameKey(key);
+  if (!key.mouse && key.ctrl && key.base === 'c') {
+    if (!key.alt && !conflict && !prompt && !finding() && (focus === 'main' || prefixMode && prefixChord) &&
+        key.event !== 'repeat' && key.event !== 'release') copyEditorText(frame);
+    return true;
+  }
   if (deleteArmed && (key.mouse?.action === 'press' && !insideRect(geometry?.menuBar, key.mouse.x, key.mouse.y) ||
       !key.mouse && key.event !== 'release' && (key.base !== 'd' || key.ctrl && !prefixChord || key.alt))) {
     deleteArmed = undefined;
@@ -2513,7 +2607,8 @@ function keys(key, frame) {
       }
     }
     if (!(key.ctrl && key.base === 'b') && !(prefixMode && key.name === 'escape') &&
-        (prefixMode || focus !== 'main' || !columnsView.file || key.name === 'escape')) return columnsKey(key);
+        (prefixMode || focus !== 'main' || !columnsView.file || key.name === 'escape' ||
+          !key.ctrl && !key.alt && (key.name === 'char' || key.name === 'tab'))) return columnsKey(key);
   }
   if (key.mouse) {
     const { x, y, action } = key.mouse, bar = geometry?.menuBar;
@@ -2566,14 +2661,13 @@ function keys(key, frame) {
     }
     return true;
   }
-  if (ctrl && base === 'z' && shift && view.type === 'editor' && redo(view.doc)) { reveal(view.doc); return true; }
+  if (ctrl && base === 'z' && shift) {
+    if (view.type === 'editor' && redo(view.doc)) reveal(view.doc);
+    return true;
+  }
   // If left unhandled, tui treats Ctrl+Z as a request to suspend the terminal app.
   if (ctrl && base === 'z' && (view.type !== 'editor' || !view.doc.undo.length)) return true;
   stopWheel();
-  if (ctrl && base === 'c' && (focus !== 'main' || view.type !== 'editor' || view.doc.anchor === view.doc.cursor)) {
-    requestQuit();
-    return true;
-  }
   quitArmed = false;
   if (!columnsView && focus === 'tree' && geometry?.projectPane.columns && !ctrl && !key.alt && (name === 'enter' || name === 'newline')) {
     startRename();
@@ -2581,7 +2675,11 @@ function keys(key, frame) {
   }
   if (ctrl && base === 'n') { if (!columnsView) openNextChange(); return true; }
   if (ctrl && base === 's' && view.type === 'editor') { save(view.doc); return true; }
-  if (ctrl && !shift && !key.alt && base === 'x' && view.type === 'editor') return applyEditorKey(key, frame);
+  if (view.type === 'editor' && focus === 'main' && (ctrl && !key.alt && (base === 'x' && !shift || base === 'k' && shift) || name === 'paste')) {
+    if (prefixMode) togglePrefix();
+    view.editing = true;
+    return applyEditorKey(key, frame);
+  }
   if (prefixMode && !ctrl && !key.alt) {
     const trigger = shift && base === 'n' ? 'N' : key.text ?? base;
     const command = prefixItems().find(([, , commandKey]) => commandKey === trigger || (trigger !== 'N' && commandKey === base));
@@ -2644,7 +2742,7 @@ function quietOutput(stream) {
     },
   };
 }
-// tui drops the Super modifier. Ctrl and Option use the regular editor input path.
+// tui ignores Super-modified Kitty events. Handle editor shortcuts the terminal forwards.
 function superArrow(name, shift) {
   if (view.type !== 'editor' || conflict || columnsView) return;
   const { doc } = view;
@@ -2661,6 +2759,18 @@ if (process.stdin.isTTY) {
   let tail = '';
   process.stdin.on('data', chunk => {
     tail = (tail + Buffer.from(chunk).toString('latin1')).slice(-32);
+    const undoKey = tail.match(/\x1b\[(?:90|122)(?::[\d:]*)?;(9|10)(?::([123]))?(?:;[\d:]+)?u$/);
+    if (undoKey) {
+      tail = '';
+      if ((!undoKey[2] || undoKey[2] === '1') && !columnsView && !conflict && !prompt && !finding() && !rename &&
+          focus === 'main' && view.type === 'editor') {
+        if (undoKey[1] === '10') {
+          if (redo(view.doc)) reveal(view.doc);
+        } else applyEditorKey({ name: 'char', base: 'z', ctrl: true }, app.frame);
+        app.redraw();
+      }
+      return;
+    }
     const coded = tail.match(/\x1b\[(5741[7-9]|57420)(?:;(\d+))?(?::(\d+))?u$/);
     const legacy = tail.match(/\x1b\[(?:1;)?(\d+)([ABCD])$/);
     if (!coded && !legacy) return;
@@ -2673,7 +2783,7 @@ if (process.stdin.isTTY) {
     if (bits & 8 && !finding()) superArrow(name, Boolean(bits & 1));
   });
 }
-let graphics = false;
+let graphics, graphicsNotice;
 if (singleFile) {
   openFile({ path: basename(target) });
   focus = 'main';
@@ -2681,7 +2791,12 @@ if (singleFile) {
 } else scanTree();
 app = runApp({ view: draw, keys, mouse: true, heldKeys: true, output: quietOutput(process.stdout) });
 void probeGraphics().then(supported => {
-  if (supported) { graphics = true; app.redraw(); }
+  graphics = supported;
+  if (!supported) {
+    graphicsNotice = Date.now() + 3000;
+    setTimeout(() => { graphicsNotice = undefined; app.redraw(); }, 3000).unref();
+  }
+  app.redraw();
 });
 if (process.stdin.isTTY) {
   // runApp tracks modifier events internally but does not redraw on them.

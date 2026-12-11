@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.2.1
+
+- Select rectangular blocks with Alt-drag and edit multiple lines in one undo step.
+- Copy or cut whole lines, paste them above the cursor, and delete lines without copying.
+- Support Command-Z for undo and Command-Shift-Z for redo when forwarded by the terminal.
+- Find starts with the first selected line; Find and Go to line stay at bottom.
+- Type to select within the focused column; clicking blank space focuses that column.
+- Simplify the Columns preview and improve text fallbacks when Kitty Graphics is unavailable.
+- Update Vercel TUI to 0.4.1.
+
 ## v0.2.0
 
 - Reveal files from the viewer title, automatically showing hidden entries when needed.

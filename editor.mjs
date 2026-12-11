@@ -267,13 +267,86 @@ export function reindent(doc, delta) {
   return true;
 }
 
-export function edit(doc, key, copy) {
+export function rectangleRange(rect, line, row, offset = 0) {
+  if (row < Math.min(rect.row, rect.endRow) || row > Math.max(rect.row, rect.endRow)) return;
+  return [offset + indexAt(line, Math.min(rect.col, rect.endCol)),
+    offset + indexAt(line, Math.max(rect.col, rect.endCol))];
+}
+
+function editRectangle(doc, key, copy) {
+  const { base, name, ctrl, alt, shift, text } = key;
+  const { rectangle, value, cursor, anchor } = doc;
+  const cut = ctrl && !alt && !shift && base === 'x';
+  const copying = ctrl && base === 'c';
+  const removing = name === 'backspace' || name === 'delete' || cut;
+  let insertion;
+  if (name === 'paste') insertion = text.replace(/\r\n?/g, '\n').replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '');
+  else if (!ctrl && !alt && name === 'char') insertion = text;
+  else if (name === 'tab' && !ctrl && !alt && !shift) insertion = '  ';
+  if (!copying && !removing && insertion === undefined) return false;
+
+  const { lines, offsets } = layout(doc);
+  const first = Math.min(rectangle.row, rectangle.endRow);
+  const last = Math.max(rectangle.row, rectangle.endRow);
+  const start = offsets[first], end = offsets[last] + lines[last].length;
+  const inserts = insertion?.split('\n');
+  const distribute = inserts?.length === last - first + 1;
+  const selected = [], replaced = [];
+  let caret = start;
+  for (let row = first; row <= last; row++) {
+    const line = lines[row];
+    let [lo, hi] = rectangleRange(rectangle, line, row);
+    selected.push(line.slice(lo, hi));
+    if (copying) continue;
+    if (lo === hi && rectangle.col === rectangle.endCol) {
+      if (name === 'backspace' && lo > 0) lo = previous(line, lo);
+      if (name === 'delete' && hi < line.length) hi = nextCluster(line, hi);
+    }
+    const change = distribute ? inserts[row - first] : insertion ?? '';
+    if (row === rectangle.endRow) caret += lo + change.length;
+    else if (row < rectangle.endRow) caret += line.length + change.length - (hi - lo) + 1;
+    replaced.push(line.slice(0, lo) + change + line.slice(hi));
+  }
+  if (copying || cut) copy(selected.join('\n'));
+  if (!copying) {
+    doc.rectangle = undefined;
+    const replacement = replaced.join('\n');
+    if (replacement !== value.slice(start, end)) {
+      push(doc, start, replacement, value.slice(start, end), cursor, anchor);
+      doc.anchor = doc.cursor = caret;
+      doc.undo.at(-1).after = { anchor: caret, cursor: caret };
+    }
+  }
+  return true;
+}
+
+export function edit(doc, key, copy, clipboard) {
+  const writeClipboard = (text, line = false) => {
+    if (clipboard) clipboard.line = line ? text : undefined;
+    copy?.(text);
+  };
+  if (doc.rectangle) {
+    if (editRectangle(doc, key, writeClipboard)) return true;
+    doc.rectangle = undefined;
+    if (key.name === 'escape') return true;
+  }
   const { base, name, ctrl, alt, shift, text } = key;
   const { value, cursor, anchor } = doc;
   let lo = Math.min(cursor, anchor), hi = Math.max(cursor, anchor), insertion;
   if (ctrl && base === 'a') { doc.anchor = 0; doc.cursor = value.length; return true; }
-  if (ctrl && !alt && !shift && base === 'x') { deleteLine(doc); return true; }
-  if (ctrl && base === 'c' && lo !== hi) { copy(value.slice(lo, hi)); return true; }
+  if (ctrl && !alt && shift && base === 'k') { deleteLine(doc); return true; }
+  const cut = ctrl && !alt && !shift && base === 'x';
+  if (cut || ctrl && base === 'c') {
+    if (lo !== hi) {
+      writeClipboard(value.slice(lo, hi));
+      if (cut) push(doc, lo, '', value.slice(lo, hi), cursor, anchor);
+    } else {
+      const { lines, row } = layout(doc);
+      writeClipboard(lines[row] + '\n', true);
+      if (cut) deleteLine(doc);
+    }
+    return true;
+  }
   if (ctrl && base === 'z') {
     const change = doc.undo.pop();
     if (change) {
@@ -308,8 +381,18 @@ export function edit(doc, key, copy) {
     doc.cursor = next;
     if (!shift) doc.anchor = next;
     return true;
-  } else if (name === 'paste') insertion = text.replace(/\r\n?/g, '\n').replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '');
-  else if (!ctrl && !alt && name === 'char') insertion = text;
+  } else if (name === 'paste') {
+    insertion = text.replace(/\r\n?/g, '\n').replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '');
+    const line = clipboard?.line;
+    if (lo === hi && line && (line === insertion || insertion && line === insertion + '\n')) {
+      insertion = line;
+      const start = lineStartAt(value, cursor);
+      push(doc, start, insertion, '', cursor, anchor);
+      doc.anchor = doc.cursor = cursor + insertion.length;
+      doc.undo.at(-1).after = { anchor: doc.anchor, cursor: doc.cursor };
+      return true;
+    }
+  } else if (!ctrl && !alt && name === 'char') insertion = text;
   else if (name === 'enter' || name === 'newline') insertion = '\n' + (value.slice(value.lastIndexOf('\n', lo - 1) + 1, lo).match(/^[ \t]*/)?.[0] ?? '');
   else if (name === 'tab' && !ctrl && !alt) {
     if (shift || value.slice(lo, hi).includes('\n')) return reindent(doc, shift ? -2 : 2);
