@@ -1,8 +1,7 @@
-"""Capture the website demo from the real terminal app in a temporary Git project."""
+"""Record real ull ANSI streams at two terminal sizes. Run after npm run build."""
 
-import base64
 import fcntl
-import html
+import json
 import os
 import pty
 import re
@@ -12,61 +11,88 @@ import subprocess
 import tempfile
 import termios
 import time
-import zlib
 from pathlib import Path
 
 
-class Screen:
-    def __init__(self, columns, rows):
-        self.columns, self.rows = columns, rows
-        self.x = self.y = 0
-        self.fg, self.bg, self.bold = '#e1e6eb', '#101216', False
-        self.underline = False
-        self.images, self.placements = {}, {}
+ROOT = Path(__file__).resolve().parents[1]
+OUTPUT = ROOT / 'site/terminal'
+VENDOR = ROOT / 'node_modules/@xterm/xterm'
+CSI = re.compile(r'\x1b\[([0-?]*)([ -/]*)([@-~])|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][A-Za-z0-9]|(\U0010eeee..|.)', re.S)
+APC = re.compile(r'\x1b_G([^\x1b]*)\x1b\\')
+PLACEHOLDER = re.compile(r'\U0010eeee..')
+TUI_IMAGES = ROOT / 'node_modules/tui/dist/draw/image.js'
+DIACRITICS = {chr(int(code, 16)): index for index, code in enumerate(
+    re.findall(r'0x[0-9a-f]+', TUI_IMAGES.read_text().split('const DIACRITICS = [')[1].split('];')[0])
+)}
+
+
+class Recording:
+    def __init__(self, process, master, cols, rows):
+        self.process, self.master = process, master
+        self.cols, self.rows = cols, rows
+        self.events = []
+        self.x = self.y = self.fg = 0
+        self.images, self.sizes = {}, {}
         self.transfer = None
+        self.answered = False
         self.clear()
 
     def clear(self):
-        self.grid = [[(' ', self.fg, self.bg, False, False) for _ in range(self.columns)] for _ in range(self.rows)]
+        self.grid = [[' '] * self.cols for _ in range(self.rows)]
+        self.tiles = {}
 
     def kitty(self, match):
         command, _, data = match[1].partition(';')
-        keys = dict(item.split('=', 1) for item in command.split(',') if '=' in item)
-        if keys.get('a') == 't' and keys.get('f') == '32':
-            self.transfer = (int(keys['i']), int(keys['s']), int(keys['v']), '')
-        if self.transfer and (keys.get('a') == 't' or 'a' not in keys):
-            image_id, width, height, payload = self.transfer
+        fields = dict(part.split('=', 1) for part in command.split(','))
+        action = fields.get('a')
+        if action == 't' and fields.get('f') == '32':
+            self.transfer = (int(fields['i']), int(fields['s']), int(fields['v']), '')
+        if self.transfer and action in ('t', None):
+            image, width, height, payload = self.transfer
             payload += data
-            if keys.get('m') == '1':
-                self.transfer = (image_id, width, height, payload)
+            if fields.get('m') == '1':
+                self.transfer = (image, width, height, payload)
             else:
-                self.images[image_id] = png_uri(width, height, base64.b64decode(payload))
+                self.images[image] = [width, height, payload]
                 self.transfer = None
-        if keys.get('a') == 'p' and keys.get('r') == '1':
-            self.placements[int(keys['i'])] = int(keys['c'])
+        if action == 'p' and fields.get('U') == '1':
+            self.sizes[int(fields['i'])] = (int(fields['c']), int(fields['r']))
         return ''
 
-    def feed(self, output):
-        tokens = re.compile(r'\x1b\[([0-?]*)([ -/]*)([@-~])|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][A-Za-z0-9]|(.)', re.S)
-        output = re.sub(r'\x1b_G([^\x1b]*)\x1b\\', self.kitty, output.decode('utf-8', 'replace'))
-        for match in tokens.finditer(output):
+    def read(self, seconds=.22):
+        # Read through a quiet period to keep each action's ANSI updates together.
+        deadline = time.monotonic() + seconds
+        output = bytearray()
+        while (remaining := deadline - time.monotonic()) > 0 and select.select([self.master], [], [], remaining)[0]:
+            output.extend(os.read(self.master, 65536))
+            if not self.answered and b'\x1b_Gi=74163,' in output:
+                os.write(self.master, b'\x1b_Gi=74163;OK\x1b\\')
+                self.answered = True
+        stream = APC.sub(self.kitty, output.decode())
+        if not stream:
+            return
+        previous = self.tiles.copy()
+        for match in CSI.finditer(stream):
             params, _, command, char = match.groups()
-            if char is not None:
-                if char == '\r':
-                    self.x = 0
-                elif char == '\n':
-                    self.y += 1
-                elif 0x300 <= ord(char) <= 0x36f:
-                    continue  # Ignore the sprites' placement diacritics.
-                elif ord(char) >= 32 and 0 <= self.y < self.rows and 0 <= self.x < self.columns:
-                    self.grid[self.y][self.x] = (char, self.fg, self.bg, self.bold, self.underline)
-                    self.x += 1
+            if char == '\r':
+                self.x = 0
+            elif char == '\n':
+                self.y += 1
+            elif char and char >= ' ' and 0 <= self.y < self.rows and 0 <= self.x < self.cols:
+                cell = (self.x, self.y)
+                if char.startswith('\U0010eeee'):
+                    cols, rows = self.sizes[self.fg]
+                    self.tiles[cell] = (self.fg, DIACRITICS[char[2]], DIACRITICS[char[1]], cols, rows)
+                    char = ' '
+                else:
+                    self.tiles.pop(cell, None)
+                self.grid[self.y][self.x] = char
+                self.x += 1
             elif params is not None and not params.startswith('?'):
                 values = [int(n) if n.isdigit() else 0 for n in params.split(';')]
                 n = values[0] or 1
                 if command in 'Hf':
-                    self.y = n - 1
-                    self.x = (values[1] or 1) - 1 if len(values) > 1 else 0
+                    self.y, self.x = n - 1, (values[1] or 1) - 1 if len(values) > 1 else 0
                 elif command == 'G':
                     self.x = n - 1
                 elif command == 'd':
@@ -84,172 +110,174 @@ class Screen:
                 elif command == 'm':
                     i = 0
                     while i < len(values):
-                        value = values[i]
-                        i += 1
-                        if value == 0:
-                            self.fg, self.bg, self.bold = '#e1e6eb', '#101216', False
-                            self.underline = False
-                        elif value == 4:
-                            self.underline = True
-                        elif value == 24:
-                            self.underline = False
-                        elif value == 1:
-                            self.bold = True
-                        elif value == 22:
-                            self.bold = False
-                        elif value in (38, 48) and values[i:i+1] == [2] and i + 3 < len(values):
-                            color = '#' + ''.join(f'{v:02x}' for v in values[i+1:i+4])
-                            if value == 38:
-                                self.fg = color
-                            else:
-                                self.bg = color
-                            i += 4
-                        elif value == 39:
-                            self.fg = '#e1e6eb'
-                        elif value == 49:
-                            self.bg = '#101216'
+                        code = values[i]
+                        if code in (38, 48, 58) and values[i+1:i+2] == [2] and i + 4 < len(values):
+                            if code == 38:
+                                red, green, blue = values[i+2:i+5]
+                                self.fg = (red << 16) | (green << 8) | blue
+                            i += 5
+                        elif code in (38, 48, 58) and values[i+1:i+2] == [5]:
+                            i += 3
+                        else:
+                            if code in (0, 39):
+                                self.fg = 0
+                            i += 1
+        event = ['ansi', PLACEHOLDER.sub(' ', stream)]
+        if previous != self.tiles:
+            event.append([[*cell, *tile] for cell, tile in self.tiles.items()])
+        self.events.append(event)
 
-    def svg(self):
-        cell_w, cell_h = 8.5, 17
-        fragments = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {self.columns * cell_w:g} {self.rows * cell_h}">']
-        for y, row in enumerate(self.grid):
-            x = 0
-            while x < len(row):
-                bg = row[x][2]
-                end = x + 1
-                while end < len(row) and row[end][2] == bg:
-                    end += 1
-                fragments.append(f'<rect x="{x * cell_w:g}" y="{y * cell_h}" width="{(end - x) * cell_w:g}" height="{cell_h}" fill="{bg}" shape-rendering="crispEdges"/>')
-                x = end
-            for col, (char, fg, *_) in enumerate(row):
-                if char != '\U0010eeee' or (col and row[col - 1][:2] == (char, fg)):
-                    continue
-                image_id = int(fg[1:], 16)
-                if image_id in self.images and image_id in self.placements:
-                    width = self.placements[image_id] * cell_w
-                    fragments.append(f'<image x="{col * cell_w:g}" y="{y * cell_h}" width="{width:g}" height="{cell_h}" preserveAspectRatio="none" href="{self.images[image_id]}"/>')
-            x = 0
-            while x < len(row):
-                _, fg, _, bold, underline = row[x]
-                end = x + 1
-                while end < len(row) and (row[end][1], *row[end][3:]) == (fg, bold, underline):
-                    end += 1
-                snippet = ''.join(c for c, *_ in row[x:end]).replace('\U0010eeee', ' ').rstrip()
-                if snippet == '⛶':
-                    # Draw the captured fullscreen glyph where browser fonts lack it.
-                    fragments.append(f'<path d="M1 6V3h2m2 0h2v3M1 8v3h2m2 0h2V8" transform="translate({x * cell_w:g} {y * cell_h:g})" stroke="{fg}" fill="none"/>')
-                elif snippet.strip():
-                    weight = ' font-weight="700"' if bold else ''
-                    decoration = ' text-decoration="underline"' if underline else ''
-                    fragments.append(f'<text xml:space="preserve" x="{x * cell_w:g}" y="{y * cell_h + 13}" fill="{fg}"{weight}{decoration} font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" textLength="{len(snippet) * cell_w:g}" lengthAdjust="spacingAndGlyphs">{html.escape(snippet)}</text>')
-                x = end
-        return '\n'.join(fragments + ['</svg>', ''])
+    def row(self, predicate, start=1):
+        return next(i for i, line in enumerate(self.grid, 1) if i >= start and predicate(''.join(line)))
+
+    def hold(self, milliseconds):
+        self.events.append(['hold', milliseconds])
+
+    def key(self, data, pause=0):
+        os.write(self.master, data)
+        self.read()
+        if pause:
+            self.hold(pause)
+
+    def point(self, x, y, click=False):
+        self.events.append(['pointer', x, y])
+        self.key(f'\x1b[<35;{x};{y}M'.encode(), 160)
+        if click:
+            self.events.append(['click'])
+            self.key(f'\x1b[<0;{x};{y}M\x1b[<0;{x};{y}m'.encode())
 
 
-def png_uri(width, height, pixels):
-    def chunk(tag, data):
-        return struct.pack('>I', len(data)) + tag + data + struct.pack('>I', zlib.crc32(tag + data))
-    stride = width * 4
-    rows = b''.join(b'\0' + pixels[i:i + stride] for i in range(0, len(pixels), stride))
-    png = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 6, 0, 0, 0))
-    png += chunk(b'IDAT', zlib.compress(rows)) + chunk(b'IEND', b'')
-    return 'data:image/png;base64,' + base64.b64encode(png).decode('ascii')
+def scenes(recording, project):
+    """Edit this timeline to add actions and pauses; all UI output comes from ull."""
+    r = recording
+    r.read(.65)
+    assert r.tiles and r.images, 'ull did not activate Kitty Graphics'
+    r.hold(950)
+    r.key(b'\x02', 1250)
+    r.key(b'p', 1100)
+    r.key(b'\x1b', 280)
+    for name in ('src', 'relay', 'http', 'forecast.py'):
+        entry = re.compile(r'(?<!\S)' + re.escape(name) + r'(?=\s)')
+        row = r.row(entry.search, start=3)
+        column = entry.search(''.join(r.grid[row - 1])).start() + 2
+        r.point(column, row, click=True)
+        r.hold(520)
+    r.row(lambda line: 'forecast.py' in line and 'Preview' in line)
+    r.hold(750)
+    r.key(b' ', 1450)
+    r.row(lambda line: 'forecast.py' in line and 'Preview' not in line, start=2)
+
+    target = project / 'src/relay/http/forecast.py'
+    target.write_text(target.read_text().replace('get(url)', 'get(url, timeout=5)').replace(
+        'return max(temp for _, temp in hourly(city))',
+        'temps = [temp for _, temp in hourly(city)]\n    return max(temps, default=None)',
+    ))
+    (project / 'tests/test_client.py').write_text('from relay.http.forecast import forecast, high\n')
+    r.read(.65)
+    r.hold(800)
+    r.point(8, r.row(lambda line: 'M forecast.py' in line[:18]), click=True)
+    r.hold(2000)
+    poster = len(r.events)
+    diff = r.row(lambda line: '+' in line and 'get(url' in line)
+    r.point(''.join(r.grid[diff - 1]).index('get(url') + 1, diff, click=True)
+    r.hold(1000)
+    r.key(b'\x02', 1550)
+    r.key(b'/')
+    for i, letter in enumerate(b'timeout'):
+        r.key(bytes([letter]), (95, 155, 110)[i % 3])
+    r.hold(1150)
+    r.key(b'\r', 1100)
+    r.key(b'\x1b')
+    r.key(b'\x1b[F\x1b[D\x7f8', 1250)
+    r.row(lambda line: 'Unsaved' in line)
+    r.key(b'\x02', 1450)
+    r.key(b's', 1750)
+    assert 'get(url, timeout=8)' in target.read_text(), 'The edited timeout was not saved'
+    r.events.append(['pointer'])
+    r.hold(5500)
+    return poster
 
 
-repo = Path(__file__).resolve().parents[1]
-output = repo / 'site/demo'
-output.mkdir(exist_ok=True)
-with tempfile.TemporaryDirectory() as tmp:
-    project = Path(tmp) / 'forecast'
-    (project / 'src').mkdir(parents=True)
-    (project / 'tests').mkdir()
-    (project / 'README.md').write_text('# forecast\n')
-    (project / 'tests/test_forecast.py').write_text('from src.forecast import forecast\n')
-    target = project / 'src/forecast.py'
-    target.write_text('from urllib.error import URLError\n\n\nclass ForecastUnavailable(Exception):\n    pass\n\n\ndef forecast(client, location):\n    response = client.get(location)\n    return response.json()["forecast"]\n\n\ndef daily(client, location):\n    return forecast(client, location)["days"]\n')
-    subprocess.run(['git', 'init', '-q', '-b', 'main', project], check=True)
-    subprocess.run(['git', '-C', project, '-c', 'user.name=Demo', '-c', 'user.email=demo@example.invalid', 'add', '.'], check=True)
-    subprocess.run(['git', '-C', project, '-c', 'user.name=Demo', '-c', 'user.email=demo@example.invalid', '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'Initial forecast client'], check=True)
-    screen = Screen(104, 21)
-    master, slave = pty.openpty()
-    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', screen.rows, screen.columns, 0, 0))
-    env = {**os.environ, 'TERM': 'xterm-kitty'}
-    for key in ('TMUX', 'STY'):
-        env.pop(key, None)
-    viewer = subprocess.Popen([repo / 'ull', project], stdin=slave, stdout=slave, stderr=slave, env=env, cwd=project)
-    os.close(slave)
+def fixture(project):
+    samples = {
+        'README.md': '# Relay\n\nHTTP client and cache for regional weather forecasts.\n',
+        'pyproject.toml': '[project]\nname = "weather-relay"\nversion = "0.8.0"\nrequires-python = ">=3.12"\n',
+        'Makefile': 'test:\n\tpytest -q\n',
+        'compose.yaml': 'services:\n  cache:\n    image: redis:7-alpine\n',
+        'configs/default.toml': '[http]\ntimeout = 5\n',
+        'docs/api.md': '# Forecast API\n\nEndpoints return hourly observations.\n',
+        'docs/development.md': '# Development\n\nRun the test suite with pytest.\n',
+        'scripts/check.sh': '#!/bin/sh\nexec pytest -q\n',
+        'src/relay/__init__.py': '',
+        'src/relay/cache/store.py': 'TTL_SECONDS = 300\n',
+        'src/relay/config/load.py': 'from tomllib import load\n',
+        'src/relay/http/__init__.py': '',
+        'src/relay/http/transport.py': 'from requests import Session\n\n\ndef connect():\n    return Session()\n',
+        'tests/test_cache.py': 'from relay.cache.store import TTL_SECONDS\n',
+        'tests/test_client.py': 'from relay.http.forecast import forecast\n',
+    }
+    for name, source in samples.items():
+        path = project / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(source)
+    (project / 'src/relay/http/forecast.py').write_text('''from datetime import datetime
+from requests import get
 
-    answered = False
 
-    def read(seconds):
-        global answered
-        end = time.monotonic() + seconds
-        output = bytearray()
-        while (left := end - time.monotonic()) > 0 and select.select([master], [], [], left)[0]:
-            output.extend(os.read(master, 65536))
-            if not answered and b'\x1b_Gi=74163,' in output:
-                os.write(master, b'\x1b_Gi=74163;OK\x1b\\')
-                answered = True
-        screen.feed(output)
+BASE_URL = 'https://weather.example'
 
-    def rows():
-        return [''.join(c for c, *_ in row) for row in screen.grid]
 
-    def click(x, y):
-        os.write(master, f'\x1b[<0;{x};{y}M\x1b[<0;{x};{y}m'.encode())
-        read(.35)
+def forecast(city):
+    url = f'{BASE_URL}/{city}'
+    r = get(url)
+    r.raise_for_status()
+    return r.json()["forecast"]
 
-    def capture(name):
-        (output / f'{name}.svg').write_text(screen.svg())
 
-    try:
-        read(.85)
-        assert screen.images and screen.placements, 'The Kitty probe did not activate graphics.'
-        capture('tree')
-        click(5, 3)  # Expand src/.
-        capture('expanded')
-        click(8, 4)  # Open forecast.py from Project.
-        assert any('def forecast' in row for row in rows())
-        capture('project')
+def hourly(city):
+    for item in forecast(city):
+        yield item["time"], item["temp"]
 
-        (project / 'tests/test_forecast.py').write_text('from src.forecast import forecast, ForecastUnavailable\n')
-        target.write_text(target.read_text().replace(
-            '    response = client.get(location)',
-            '    try:\n        response = client.get(location, timeout=5)\n    except URLError as error:\n        raise ForecastUnavailable from error',
-        ))
-        read(.6)
-        assert any('test_forecast.py' in row for row in rows())
-        capture('changes')
 
-        first_change = next(i for i, line in enumerate(rows()) if 'Changes' in line) + 1
-        row = next(i for i in range(first_change, screen.rows) if 'forecast.py' in rows()[i][:27] and 'test_forecast.py' not in rows()[i][:27])
-        click(7, row + 1)
-        added = 'response = client.get(location, timeout='
-        row = next(i for i, line in enumerate(rows()) if '+' in line and added in line)
-        capture('diff')
-        os.write(master, f'\x1b[<35;70;{row + 1}M'.encode())
-        read(.2)
-        capture('jump')
-        click(70, row + 1)
-        assert any(added in row and '+' not in row for row in rows())
-        capture('edit')
+def high(city):
+    return max(temp for _, temp in hourly(city))
 
-        os.write(master, b'\x02')  # Ctrl+B opens Prefix.
-        read(.35)
-        prefix = '\n'.join(rows())
-        assert 'Go to line' in prefix and 'Find' in prefix
-        capture('prefix')
 
-        os.write(master, b'/timeout')
-        read(.45)
-        assert any('Find: timeout' in line for line in rows())
-        capture('find')
+def timestamp():
+    return datetime.now().isoformat()
+''')
+    git = ['git', '-C', project, '-c', 'user.name=Demo', '-c', 'user.email=demo@example.invalid',
+           '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false']
+    for args in (['init', '-qb', 'main'], ['add', '.'], ['commit', '-qm', 'Initial forecast client']):
+        subprocess.run(git + args, check=True)
 
-        os.write(master, b'\rp')  # Accept Find, then toggle Columns in Prefix.
-        read(.45)
-        assert any('Space' in line and 'Rename' in line for line in rows())
-        capture('columns')
-    finally:
-        viewer.terminate()
-        viewer.wait(timeout=2)
-        os.close(master)
+
+def record(cols, rows):
+    with tempfile.TemporaryDirectory() as home:
+        project = Path(home) / 'relay'
+        fixture(project)
+        master, slave = pty.openpty()
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', rows, cols, 0, 0))
+        env = {**os.environ, 'TERM': 'xterm-256color', 'HOME': home}
+        for key in ('TMUX', 'STY'):
+            env.pop(key, None)
+        process = subprocess.Popen([ROOT / 'ull', project], stdin=slave, stdout=slave, stderr=slave, env=env, cwd=project)
+        os.close(slave)
+        try:
+            recording = Recording(process, master, cols, rows)
+            poster = scenes(recording, project)
+            return dict(cols=cols, rows=rows, poster=poster, events=recording.events, images=recording.images)
+        finally:
+            process.terminate()
+            process.wait(timeout=3)
+            os.close(master)
+
+
+if __name__ == '__main__':
+    OUTPUT.mkdir(exist_ok=True)
+    for name, size in [('wide', (152, 36)), ('compact', (68, 28))]:
+        data = json.dumps(record(*size), ensure_ascii=False, separators=(',', ':'))
+        (OUTPUT / f'{name}.json').write_text(data + '\n', encoding='utf-8')
+    for source, target in [('lib/xterm.mjs', 'xterm.mjs'), ('css/xterm.css', 'xterm.css'), ('LICENSE', 'LICENSE')]:
+        text = (VENDOR / source).read_text()
+        (OUTPUT / target).write_text(re.sub(r'\n//# sourceMappingURL=.*', '', text))

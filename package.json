@@ -13,6 +13,7 @@
     "tui": "0.4.1"
   },
   "devDependencies": {
+    "@xterm/xterm": "6.0.0",
     "esbuild": "0.28.2"
   }
 }

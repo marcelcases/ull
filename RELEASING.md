@@ -13,7 +13,7 @@ npm test
 
 ## Website
 
-Preview the static site with `python3 -m http.server 8765 --bind 127.0.0.1 --directory site`. To refresh the demo, run `npm run build` and `python3 scripts/capture-demo.py`. The script records terminal output and Kitty Graphics from ull in a temporary Git repository. The website plays back the resulting SVG frames, using scripted file changes as the example agent's work.
+Preview with `python3 -m http.server 8874 --bind 127.0.0.1 --directory site`. Edit `scenes()` in `scripts/capture-demo.py`, then run `npm run build` and `python3 scripts/capture-demo.py`. The recorder drives real ull in a temporary Git project at two terminal sizes and writes ANSI timelines, real Kitty sprites and their cell placements, and pinned xterm.js assets to `site/terminal/`. The page replays ANSI in xterm.js and draws Kitty sprites on a device-pixel canvas. The recorder handles ull's Kitty transmissions and virtual placements; the browser is not a general Kitty emulator.
 
 ## First release
 

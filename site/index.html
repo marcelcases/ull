@@ -5,36 +5,41 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="A terminal viewer and editor for following the files your coding agent changes.">
   <title>ull</title>
+  <link rel="stylesheet" href="terminal/xterm.css">
   <link rel="stylesheet" href="style.css">
-  <script src="demo.js" defer></script>
+  <script type="module" src="demo.js"></script>
 </head>
 <body class="page">
   <main>
-    <div class="screen" role="region" aria-label="Terminal demo; scroll sideways on small screens" tabindex="0">
-      <div class="terminal">
-        <div class="terminal-bar" aria-hidden="true">
-          <span class="traffic"><i></i><i></i><i></i></span>
-          <span>forecast — ull</span>
-          <kbd id="demo-key" hidden></kbd>
-        </div>
-        <div class="terminal-body">
-          <img id="terminal-frame" src="demo/diff.svg" width="884" height="357" fetchpriority="high" alt="ull shows a project tree, recently changed files, and a Python diff adding a timeout to the forecast client.">
-          <div class="terminal-prompt" aria-hidden="true" hidden><span>~/projects/forecast</span> % <span id="typed-command"></span><i></i></div>
-        </div>
-      </div>
+    <div class="intro">
+      <h1>ull</h1>
+      <p>A mouse-first terminal editor</p>
     </div>
+    <figure class="demo-window" aria-label="ull terminal demonstration">
+      <div class="terminal-bar" aria-hidden="true">
+        <span class="traffic"><i></i><i></i><i></i></span>
+        <span>relay — ull</span>
+      </div>
+      <div class="terminal-body">
+        <div class="terminal-stage" aria-hidden="true" inert>
+          <div id="terminal-screen"></div>
+          <canvas id="terminal-graphics"></canvas>
+          <svg id="terminal-pointer" viewBox="0 0 16 21" width="16" height="21" hidden><path d="M2 1.5v15l4-3.5 2.9 6.4 2.6-1.2-2.9-6.1 5.4-.2z" fill="#080808" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/></svg>
+        </div>
+        <p id="terminal-status" hidden>Terminal preview unavailable.</p>
+        <noscript><p class="terminal-note">The terminal demo requires JavaScript.</p></noscript>
+      </div>
+      <figcaption class="visually-hidden">ull browses a Python service in columns, opens a forecast module, reviews a Git diff, then finds, edits, and saves a line.</figcaption>
+    </figure>
     <div class="about">
-      <p>ull is a mouse-first terminal text editor with a project tree, a column browser, and a live list of changed files. Run it beside your coding agent to see which files it edits, review the diffs, and understand what the code does before making changes of your own. File tracking works with or without Git, and no agent integration is required.</p>
+      <p>Browse files in columns, review diffs, and edit in place. Follow your coding agent’s changes with or without Git. No integration required.</p>
       <div class="install">
         <a id="install" href="install.sh">
-          <span aria-hidden="true">$</span>
+          <span class="prompt" aria-hidden="true">$</span>
           <code>curl -fsSL https://ull.rcel.xyz/install.sh | sh</code>
-          <span class="copy-icon" aria-hidden="true">
-            <svg class="copy-icon-idle" viewBox="0 0 20 20"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M13 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/></svg>
-            <svg class="copy-icon-done" viewBox="0 0 20 20"><path d="m4 10 4 4 8-8"/></svg>
-          </span>
+          <span class="copy-label" aria-hidden="true"><span>Copy</span><span>Copied</span></span>
         </a>
-        <span id="copy-status" role="status"></span>
+        <span id="copy-status" class="visually-hidden" role="status"></span>
       </div>
     </div>
   </main>
