@@ -58,6 +58,20 @@ test('image previews decode bounded RGBA pixels for all supported formats', asyn
   }
 });
 
+test('zoom recovers source detail beyond the preview resolution without upscaling', async t => {
+  const { default: sharp } = await import('sharp');
+  const path = join(fixture(t), 'detail.png');
+  const width = 3072, height = 1536;
+  const stripes = Buffer.alloc(width * height * 3);
+  for (let i = 3; i < stripes.length; i += 6) stripes.fill(255, i, i + 3);
+  await sharp(stripes, { raw: { width, height, channels: 3 } }).png().toFile(path);
+  const preview = await decodeImage(path);
+  const detail = await decodeImage(path, 4);
+  assert.equal(preview.width, 1024);
+  assert.equal(detail.width, width);
+  assert.deepEqual([detail.pixels[0], detail.pixels[4]], [0, 255]);
+});
+
 test('image previews reject invalid inputs and leave SVG editable', async t => {
   assert.ok(isImage('photo.JPEG'));
   assert.ok(!isImage('logo.svg'));

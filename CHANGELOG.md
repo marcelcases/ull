@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.3.1
+
+- Recover original image detail when zooming with Kitty Graphics.
+- Upload only visible image tiles at higher zoom levels.
+
 ## v0.3.0
 
 - View PNG, JPEG, WebP, GIF, AVIF, and TIFF in Columns, Project, or standalone.
