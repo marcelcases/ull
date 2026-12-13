@@ -25,6 +25,7 @@ macOS Apple Silicon and glibc-based Linux (x86-64 or ARM64). No `sudo`, Node.js,
 
 - `ull` and `ull .` open the current directory in project mode; `ull ..` opens its parent. Run `ull -h` for help.
 - `ull ~/my-project` opens the specified directory in project mode.
+- View PNG, JPEG, WebP, GIF, AVIF and TIFF in Columns or open them read-only. Use `−` / `+` to zoom, drag to pan, and `Fit` to reset. Displays the first frame, up to 32 MiB and 64 MP.
 - `ull ~/my-project/README.md` opens a single file without the project or Changes panels. Edit text and press `Ctrl+S` to save.
 
 Use `ull --version` (`-v`) to check the installed version, `ull --update` (`-u`) to update, or `ull remove` (`-r`) to remove ull. Update and removal do not touch source checkouts.

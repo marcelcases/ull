@@ -13,6 +13,60 @@ import { lastEdited } from './time.mjs';
 import { resizeGuide } from './resize-guide.mjs';
 import { literalSearch, lowerBound } from './search.mjs';
 import { detectLanguage } from './language.mjs';
+import { decodeImage, imageRect, imageViewport, imageViewer, isImage } from './images.mjs';
+
+test('image zoom centers, clamps panning on both axes and resets to fit', () => {
+  const body = { x: 2, y: 1, columns: 82, rows: 32 };
+  const image = { width: 800, height: 400 };
+  const camera = { zoom: 2, x: 0, y: 0 };
+  assert.deepEqual(imageViewport(body, image, camera), { x: -37, y: -3, columns: 160, rows: 40 });
+  camera.x = 100;
+  camera.y = -100;
+  assert.deepEqual(imageViewport(body, image, camera), { x: -76, y: 1, columns: 160, rows: 40 });
+  assert.deepEqual(camera, { zoom: 2, x: 39, y: -4 });
+  camera.zoom = 1;
+  assert.deepEqual(imageViewport(body, image, camera), imageRect(body, image));
+});
+
+test('zoomed image tiles stay inside the viewport with and without Kitty', async () => {
+  for (const graphics of [true, false]) {
+    const ready = Promise.withResolvers();
+    const draw = imageViewer(ready.resolve);
+    const body = { x: 4, y: 2, columns: 96, rows: 28 };
+    const camera = { zoom: 8, x: 0, y: 0 };
+    const view = frame => draw(frame, body, 'site/icon.png', 'test', camera);
+    createTestApp({ view, rows: 32, columns: 104, graphics });
+    await ready.promise;
+    const app = createTestApp({ view, rows: 32, columns: 104, graphics });
+    assert.notEqual(app.cell(50, 16).text, ' ');
+    for (const [x, y] of [[3, 16], [100, 16], [50, 1], [50, 30]]) assert.equal(app.cell(x, y).text, ' ');
+  }
+});
+
+test('image previews decode bounded RGBA pixels for all supported formats', async t => {
+  const { default: sharp } = await import('sharp');
+  const dir = fixture(t);
+  for (const ext of ['png', 'jpg', 'webp', 'gif', 'avif', 'tiff']) {
+    const path = join(dir, `sample.${ext}`);
+    assert.ok(isImage(path));
+    await sharp({ create: { width: 1280, height: 640, channels: 3, background: 'red' } }).toFile(path);
+    const image = await decodeImage(path);
+    assert.equal(image.width, 1024);
+    assert.equal(image.height, 512);
+    assert.equal(image.pixels.length, 1024 * 512 * 4);
+    assert.deepEqual(imageRect({ x: 2, y: 1, columns: 82, rows: 32 }, image), { x: 3, y: 7, columns: 80, rows: 20 });
+  }
+});
+
+test('image previews reject invalid inputs and leave SVG editable', async t => {
+  assert.ok(isImage('photo.JPEG'));
+  assert.ok(!isImage('logo.svg'));
+  const path = join(fixture(t), 'fake.png');
+  writeFileSync(path, '<svg/>');
+  await assert.rejects(decodeImage(path), /Unsupported image/);
+  symlinkSync(path, path + '.png');
+  await assert.rejects(decodeImage(path + '.png'));
+});
 
 test('copy without a selection includes the current line and a trailing newline', () => {
   const doc = { value: 'first\nlast', cursor: 8, anchor: 8 };

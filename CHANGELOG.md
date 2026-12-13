@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.3.0
+
+- View PNG, JPEG, WebP, GIF, AVIF, and TIFF in Columns, Project, or standalone.
+- Zoom up to 8× and drag in any direction using floating controls.
+- Render images with Kitty Graphics or a Unicode fallback.
+
 ## v0.2.1
 
 - Select rectangular blocks with Alt-drag and edit multiple lines in one undo step.

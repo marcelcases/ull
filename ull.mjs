@@ -10,6 +10,7 @@ import { groupChanges, sortChanges, parsePatch, visiblePatch, createInbox, creat
 import { lastEdited } from './time.mjs';
 import { resizeGuide } from './resize-guide.mjs';
 import { literalSearch, lowerBound } from './search.mjs';
+import { imageViewer, isImage } from './images.mjs';
 import { detectLanguage } from './language.mjs';
 // Load only the grammar the user opens, after the first editor frame.
 const loadedGrammars = new Map(), readyGrammars = new Map();
@@ -262,6 +263,7 @@ async function refresh(full = false) {
       track(path);
       const stamp = next.get(path);
       view.mtime = mtimeOf(stamp);
+      if (view.type === 'image' && view.stamp !== stamp) { view.stamp = stamp; redraw = true; }
       if (view.type === 'editor' && stamps.get(path) !== stamp) {
         view.doc = syncDocument(view.doc);
         docs.set(path, view.doc);
@@ -376,8 +378,13 @@ function openFile(file) {
   stopWheel();
   message = ''; openID++; diffJob?.abort();
   const { path } = file;
-  let mtime;
-  try { mtime = mtimeOf(stampAt(join(root, path))); } catch { /* File disappeared. */ }
+  let stamp;
+  try { stamp = stampAt(join(root, path)); } catch { /* File disappeared. */ }
+  const mtime = mtimeOf(stamp);
+  if (isImage(path) && !docs.has(path)) {
+    view = { type: 'image', path, stamp, mtime, camera: { zoom: 1, x: 0, y: 0 } };
+    return;
+  }
   try {
     const cached = docs.get(path);
     const doc = cached ? syncDocument(cached) : readDocument(join(root, path));
@@ -523,6 +530,7 @@ function scrollActivity(surface) {
   }
   return state;
 }
+const drawImageView = imageViewer(() => app.redraw());
 function draw(frame) {
   const hadRootTooltip = Boolean(geometry?.rootTooltip);
   const hadProjectCrumbs = Boolean(geometry?.projectCrumbsActive);
@@ -661,7 +669,20 @@ function draw(frame) {
       label(left + 1, gitY + 1, hint, C.muted, false, clip, C.canvas);
     }
   }
+  const imagePath = showViewer && view.type === 'image' ? join(root, view.path) : undefined;
+  const imageError = drawImageView(frame, body, imagePath, view.stamp, view.camera);
   if (showViewer) drawViewer();
+  if (imagePath && body.columns >= 15 && body.rows >= 4) {
+    const { zoom } = view.camera;
+    geometry.imageButtons = [['−', Math.max(1, zoom / 2)], ['Fit', 1], ['+', Math.min(8, zoom * 2)]];
+    let x = right - 14;
+    for (const button of geometry.imageButtons) {
+      const [value, target] = button;
+      const rect = button[2] = box(x, body.y + 1, value === 'Fit' ? 5 : 3, 1);
+      chip(rect, value, C.chip, target === zoom ? C.muted : C.ink, C.canvas);
+      x += rect.columns + 1;
+    }
+  }
   if (dividerDrag && !frame.graphics) paint(frame, dividerGuideRect(), { bg: '#78818d' });
   drawMenu();
   if (quitArmed && columnsView && !menuVisible()) label(left + 1, h - 1, message, C.warm);
@@ -910,8 +931,8 @@ function draw(frame) {
         text(frame, mapX, body.y + i, '▎', { fg, bg: C.canvas });
       }
     }
-  } else if (view.error) {
-    label(mainX + 1, body.y + Math.floor(body.rows / 2), view.error, C.warm, false, body);
+  } else if (view.error || imageError) {
+    label(mainX + 1, body.y + Math.floor(body.rows / 2), view.error || imageError, C.warm, false, body);
   }
   if (maxLeft > 0 && !find && !prompt && !conflict && !menuVisible()) {
     const track = box(doc ? gutter : diffGutter, h - 1, columns, 1);
@@ -1258,6 +1279,32 @@ function copyPath(frame, path) {
   copiedPath = path;
   clearTimeout(copyTimer);
   copyTimer = setTimeout(() => { copiedPath = undefined; app.redraw(); }, 950).unref();
+}
+let imageDrag;
+function imageMouse({ action, button, x, y }) {
+  if (imageDrag && (action === 'drag' || action === 'release')) {
+    const drag = imageDrag;
+    if (action === 'release') imageDrag = undefined;
+    if (drag.camera !== view.camera) return false;
+    drag.camera.x = drag.left + drag.x - x;
+    drag.camera.y = drag.top + drag.y - y;
+    if (columnsView && (drag.x !== x || drag.y !== y)) columnsView.previewClick = undefined;
+    return true;
+  }
+  if (action !== 'press') return;
+  imageDrag = undefined;
+  if (!view.camera || button !== 'left' || !insideRect(geometry?.body, x, y) || dividerDrag || conflict || !geometry.imageButtons) return;
+  const camera = view.camera;
+  const control = geometry.imageButtons.find(([, , rect]) => insideRect(rect, x, y));
+  if (control) {
+    const zoom = control[1], factor = zoom / camera.zoom;
+    camera.x = zoom === 1 ? 0 : camera.x * factor;
+    camera.y = zoom === 1 ? 0 : camera.y * factor;
+    camera.zoom = zoom;
+    if (columnsView) columnsView.previewClick = undefined;
+    return true;
+  }
+  if (camera.zoom > 1) imageDrag = { camera, x, y, left: camera.x, top: camera.y };
 }
 function click(mouse, frame) {
   if (!geometry) return false;
@@ -2555,6 +2602,8 @@ function keys(key, frame) {
     mouseCtrl = key.ctrl;
     mouseAlt = key.alt;
     if (key.mouse.action === 'press') fileNotice = undefined;
+    const imageHandled = imageMouse(key.mouse);
+    if (imageHandled !== undefined) return imageHandled;
     const handled = handleEntryDrag(key.mouse, frame);
     if (handled !== undefined) return handled;
   } else if (key.event !== 'release') {

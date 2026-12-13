@@ -4,12 +4,13 @@
   "license": "MIT",
   "scripts": {
     "start": "./ull",
-    "build": "esbuild ull.mjs --bundle --platform=node --format=esm --target=node24 --external:highlight.js --outfile=.ull.mjs",
+    "build": "esbuild ull.mjs --bundle --platform=node --format=esm --target=node24 --external:highlight.js --external:sharp --outfile=.ull.mjs",
     "test": "node --test ull.test.mjs"
   },
   "dependencies": {
     "highlight.js": "11.12.0",
     "node": "24.23.0",
+    "sharp": "0.35.6",
     "tui": "0.4.1"
   },
   "devDependencies": {
