@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.3.2
+
+- Avoid black seams between image tiles when zooming with Kitty Graphics.
+
 ## v0.3.1
 
 - Recover original image detail when zooming with Kitty Graphics.

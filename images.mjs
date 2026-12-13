@@ -53,6 +53,13 @@ export function imageViewport(body, image, camera) {
     y: body.y + Math.max(0, Math.floor((body.rows - rows) / 2)) - top };
 }
 
+function imageTile(image, columns, rows, x, y, w, h) {
+  const sx = Math.round(image.width * x / columns), sy = Math.round(image.height * y / rows);
+  const width = Math.max(1, Math.round(image.width * (x + w) / columns) - sx);
+  const height = Math.max(1, Math.round(image.height * (y + h) / rows) - sy);
+  return { x, y, columns: w, rows: h, sx, sy, width, height };
+}
+
 // Kitty addresses cells with combining marks. Keep each placement below its 297-cell limit.
 function imageTiles(image, columns, rows) {
   const tiles = [];
@@ -60,12 +67,24 @@ function imageTiles(image, columns, rows) {
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const x = Math.round(columns * i / nx), y = Math.round(rows * j / ny);
     const w = Math.round(columns * (i + 1) / nx) - x, h = Math.round(rows * (j + 1) / ny) - y;
-    const sx = Math.round(image.width * x / columns), sy = Math.round(image.height * y / rows);
-    const width = Math.max(1, Math.round(image.width * (x + w) / columns) - sx);
-    const height = Math.max(1, Math.round(image.height * (y + h) / rows) - sy);
-    tiles.push({ x, y, columns: w, rows: h, sx, sy, width, height });
+    tiles.push(imageTile(image, columns, rows, x, y, w, h));
   }
   return tiles;
+}
+
+// A single viewport crop avoids seams between Kitty placements. Keep some
+// overscan so small drags still move placeholders without uploading pixels again.
+function viewportTile(image, body, rect, previous) {
+  const left = Math.max(0, body.x - rect.x), top = Math.max(0, body.y - rect.y);
+  const right = Math.min(rect.columns, body.x + body.columns - rect.x);
+  const bottom = Math.min(rect.rows, body.y + body.rows - rect.y);
+  if (previous && previous.x <= left && previous.y <= top &&
+      previous.x + previous.columns >= right && previous.y + previous.rows >= bottom) return previous;
+  const extraX = Math.min(12, Math.floor((256 - (right - left)) / 2));
+  const extraY = Math.min(8, Math.floor((256 - (bottom - top)) / 2));
+  const x = Math.max(0, left - extraX), y = Math.max(0, top - extraY);
+  return imageTile(image, rect.columns, rect.rows, x, y,
+    Math.min(rect.columns, right + extraX) - x, Math.min(rect.rows, bottom + extraY) - y);
 }
 
 function tileImage(source, { sx, sy, width, height }) {
@@ -148,8 +167,19 @@ export function imageViewer(redraw) {
       for (const tile of placement.tiles) if (tile.image) freeImage(frame, tile.image);
       placement = undefined;
     }
-    if (tiled) {
-      placement ??= { ...rect, image, tiles: imageTiles(image, rect.columns, rect.rows) };
+    if (tiled && rect.columns && rect.rows && body.columns && body.rows) {
+      const single = frame.graphics && Math.min(body.columns, rect.columns) <= 256 && Math.min(body.rows, rect.rows) <= 256;
+      if (placement && placement.single !== single) {
+        for (const tile of placement.tiles) if (tile.image) freeImage(frame, tile.image);
+        placement = undefined;
+      }
+      placement ??= { ...rect, image, single, tiles: single ? [] : imageTiles(image, rect.columns, rect.rows) };
+      if (single) {
+        const previous = placement.tiles[0];
+        const next = viewportTile(image, body, rect, previous);
+        if (previous !== next && previous?.image) freeImage(frame, previous.image);
+        placement.tiles[0] = next;
+      }
       for (const tile of placement.tiles) drawTile(frame, body, rect, tile, image);
     } else if (image && camera.zoom > 1) drawTile(frame, body, rect, { ...rect, x: 0, y: 0, image });
     else if (image) drawImage(frame, rect, image);

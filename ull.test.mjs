@@ -28,18 +28,23 @@ test('image zoom centers, clamps panning on both axes and resets to fit', () => 
   assert.deepEqual(imageViewport(body, image, camera), imageRect(body, image));
 });
 
-test('zoomed image tiles stay inside the viewport with and without Kitty', async () => {
+test('zoomed images stay inside the viewport without splitting normal Kitty viewports', async () => {
   for (const graphics of [true, false]) {
     const ready = Promise.withResolvers();
     const draw = imageViewer(ready.resolve);
-    const body = { x: 4, y: 2, columns: 96, rows: 28 };
-    const camera = { zoom: 8, x: 0, y: 0 };
-    const view = frame => draw(frame, body, 'site/icon.png', 'test', camera);
-    createTestApp({ view, rows: 32, columns: 104, graphics });
+    const body = { x: 4, y: 2, columns: 96, rows: 48 };
+    const camera = { zoom: 4, x: 0, y: 0 };
+    let placements = 0;
+    const view = frame => {
+      draw(frame, body, 'site/icon.png', 'test', camera);
+      placements = frame.graphicsOut.filter(bytes => Buffer.from(bytes).includes('a=p,U=1')).length;
+    };
+    createTestApp({ view, rows: 52, columns: 104, graphics });
     await ready.promise;
-    const app = createTestApp({ view, rows: 32, columns: 104, graphics });
-    assert.notEqual(app.cell(50, 16).text, ' ');
-    for (const [x, y] of [[3, 16], [100, 16], [50, 1], [50, 30]]) assert.equal(app.cell(x, y).text, ' ');
+    const app = createTestApp({ view, rows: 52, columns: 104, graphics });
+    assert.equal(placements, graphics ? 1 : 0);
+    for (let y = body.y; y < body.y + body.rows; y++) assert.notEqual(app.cell(50, y).text, ' ');
+    for (const [x, y] of [[3, 16], [100, 16], [50, 1], [50, 50]]) assert.equal(app.cell(x, y).text, ' ');
   }
 });
 
