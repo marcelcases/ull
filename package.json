@@ -5,7 +5,8 @@
   "scripts": {
     "start": "./ull",
     "build": "esbuild ull.mjs --bundle --platform=node --format=esm --target=node24 --external:highlight.js --external:sharp --outfile=.ull.mjs",
-    "test": "node --test ull.test.mjs"
+    "test": "node --test ull.test.mjs ui.test.mjs",
+    "bench": "python3 scripts/bench.py"
   },
   "dependencies": {
     "highlight.js": "11.12.0",

@@ -47,8 +47,9 @@ const syntax = {
   name: '#82c6fc', section: '#b5efde', meta: '#a3a6e9', variable: '#e5c4a0',
   symbol: '#f5bc83', 'selector-tag': '#82c6fc', 'selector-class': '#b5efde', 'selector-id': '#b5efde',
 };
-const scrollTrack = '#2c323b', scrollThumb = '#697482';
-const C = { bar: '#232323', canvas: '#191919', gap: '#111111', header: '#272727', chip: '#4b4b4b', active: '#333333', line: '#1d2126', selection: '#25434a', blueSelection: '#365d8a', ink: '#e1e6eb', muted: '#a0aab6', chevron: '#aaaaaa', mint: '#a4ebd3', warm: '#f2be88', red: '#f2a4a8' };
+import { scroll, columnGap, layoutColumns } from './ui/layout.mjs';
+import { C, scrollTrack, scrollThumb, box, clamp } from './ui/theme.mjs';
+import { wheelMotion } from './ui/motion.mjs';
 const target = resolve(process.argv[2] ?? '.');
 let targetInfo;
 try { targetInfo = statSync(target, { throwIfNoEntry: false }); }
@@ -87,8 +88,6 @@ const multiClick = { at: 0, count: 1, row: -1, path: '' };
 const menuVisible = () => !prompt && !finding() && (ctrlHeld || prefixMode);
 const watched = new Set();
 let app, geometry, debounce, pulseTimer, diffJob, busy = false, pending = false, openID = 0, quitArmed = false, conflict;
-const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
-const box = (x, y, columns, rows) => ({ x, y, columns: Math.max(0, columns), rows: Math.max(0, rows) });
 const dirty = doc => doc.value !== doc.original;
 const stampAt = path => {
   const s = statSync(path, { throwIfNoEntry: false });
@@ -503,7 +502,6 @@ async function colorPatch(state) {
     app.redraw();
   } catch { /* The uncolored patch is still usable. */ }
 }
-function scroll(index, top, rows) { return clamp(Math.max(index - Math.max(0, rows - 1), Math.min(index, top)), 0, index); }
 function setTextPointer(enabled) {
   if (!process.stdout.isTTY || textPointer === enabled) return;
   textPointer = enabled;
@@ -563,7 +561,8 @@ function draw(frame) {
   const cell = cellPixels(frame);
   const menuLayout = layoutPrefix(right - left, h, Boolean(rail));
   const menuRows = menuLayout.length;
-  const columnLayout = columnsView && layoutColumns(showViewer ? Math.max(10, maxRail) : right - left, w, height - menuRows, showViewer, Math.max(10, width - 24));
+  if (columnsView?.reveal) stopWheelScrollX();
+  const columnLayout = columnsView && layoutColumns(columnsView, showViewer ? Math.max(10, maxRail) : right - left, w, height - menuRows, showViewer, Math.max(10, width - 24));
   const browserWidth = columnLayout?.width ?? 0;
   const mainX = browserWidth && showViewer ? left + browserWidth + 2 : rail ? left + rail + 2 : left;
   const gitY = clamp(projectRatio === undefined ? Math.floor(h * 0.57) : top + Math.round(projectRatio * height), minGitY, maxGitY);
@@ -1112,69 +1111,27 @@ function reveal(doc) {
   doc.top = scroll(row, doc.top, geometry?.body.rows ?? 1);
   doc.left = scroll(col, doc.left, geometry?.editorColumns ?? 1);
 }
-let wheelScroll, wheelScrollX;
-function stopWheelScrollX() {
-  if (wheelScrollX) clearTimeout(wheelScrollX.timer);
-  wheelScrollX = undefined;
-}
-function stopWheelScroll() {
-  if (wheelScroll) clearTimeout(wheelScroll.timer);
-  wheelScroll = undefined;
-}
-function stopWheel() {
-  stopWheelScroll();
-  stopWheelScrollX();
-}
+const wheel = wheelMotion(() => app.redraw());
+function stopWheelScrollX() { wheel.stop('left'); }
+function stopWheel() { wheel.stop(); }
 function scrollWithWheelX(target, delta) {
   const browser = target === columnsView;
-  const current = () => browser ? columnsView : view.type === 'editor' ? view.doc : view;
-  const live = current();
-  if (wheelScrollX?.target !== target || wheelScrollX.live !== live) stopWheelScrollX();
-  if (!wheelScrollX) wheelScrollX = { target, live, at: target.left ?? 0 };
-  const state = wheelScrollX;
-  const limit = () => (browser ? geometry?.columnMaxLeft : geometry?.maxLeft) ?? 0;
-  const left = target.left ?? 0;
-  state.at = clamp(clamp(state.at + delta, left - 12, left + 12), 0, limit());
-  if (state.timer) return;
-  const step = () => {
-    if (state.live !== current()) { stopWheelScrollX(); return; }
-    const max = limit();
-    state.at = clamp(state.at, 0, max);
-    const distance = state.at - (state.target.left ?? 0);
-    if (!distance) { stopWheelScrollX(); return; }
-    state.target.left = clamp((state.target.left ?? 0) + Math.sign(distance) * Math.max(1, Math.ceil(Math.abs(distance) / 3)), 0, max);
-    app.redraw();
-    if (state.target.left === state.at) stopWheelScrollX();
-    else state.timer = setTimeout(step, Math.abs(distance) > 2 ? 28 : 36);
-  };
-  step();
+  wheel.move(target, 'left', delta, () => {
+    if (browser) return columnsView === target ? geometry?.columnMaxLeft ?? 0 : -1;
+    return (view.doc ?? view) === target ? geometry?.maxLeft ?? 0 : -1;
+  });
 }
-function listWheelLimit(surface) {
-  if (!geometry?.dividers) return -1;
-  return surface === treeWheel ? Math.max(0, files.length - geometry.projectRows) : Math.max(0, geometry.gitList.length - geometry.gitRows);
-}
-function scrollWithWheel(surface, delta, lastRow = listWheelLimit(surface)) {
-  if (wheelScroll?.surface !== surface) stopWheelScroll();
-  const list = surface === treeWheel || surface === gitWheel;
-  if (lastRow < 0) return;
-  if (!wheelScroll) wheelScroll = { surface, target: surface.top };
-  const state = wheelScroll;
-  state.target = clamp(clamp(state.target + delta, surface.top - 9, surface.top + 9), 0, lastRow);
-  if (state.timer) return;
-  const step = () => {
-    if (list) {
-      const limit = listWheelLimit(surface);
-      if (limit < 0) { stopWheelScroll(); return; }
-      state.target = clamp(state.target, 0, limit);
-    } else if ((view.type === 'editor' ? view.doc : view) !== surface) { stopWheelScroll(); return; }
-    const distance = state.target - surface.top;
-    if (!distance) { stopWheelScroll(); return; }
-    surface.top += Math.sign(distance) * Math.max(1, Math.ceil(Math.abs(distance) / 3));
-    app.redraw();
-    if (surface.top === state.target) stopWheelScroll();
-    else state.timer = setTimeout(step, Math.abs(distance) > 2 ? 28 : 36);
-  };
-  step();
+function scrollWithWheel(surface, delta, lastRow) {
+  const column = columnsView?.columns.includes(surface);
+  wheel.move(surface, 'top', delta, () => {
+    if (!geometry) return -1;
+    if (surface === treeWheel || surface === gitWheel) {
+      if (!geometry.dividers) return -1;
+      return surface === treeWheel ? Math.max(0, files.length - geometry.projectRows) : Math.max(0, geometry.gitList.length - geometry.gitRows);
+    }
+    if (column) return columnsView?.columns.includes(surface) ? Math.max(0, surface.entries.length - geometry.columnRows) : -1;
+    return (view.doc ?? view) === surface ? lastRow : -1;
+  });
 }
 function diffHoverRow(x, y) {
   const body = geometry?.body;
@@ -1215,30 +1172,23 @@ function handleDividerMouse(mouse) {
       ? clamp(x - d.left - offset, d.minRail, d.maxRail)
       : clamp(y + 1, d.minGitY, d.maxGitY);
     if (value !== dividerDrag.value) dividerClick = undefined;
+    if (action === 'drag') {
+      if (value === dividerDrag.value) return false;
+      dividerDrag.value = value;
+      writeGuide();
+      return !graphics;
+    }
+    cancelDividerDrag();
+    if (value === (axis === 'vertical' ? d.rail : d.gitY)) return !graphics;
     if (d.columnSplit) {
-      const changed = value !== d.rail;
-      if (changed) {
-        columnsView.splitWidth = value;
-        columnsView.alignSplit = true;
-      }
-      if (action === 'release') cancelDividerDrag();
-      else { dividerDrag.value = value; writeGuide(); }
-      return changed || action === 'release';
-    }
-    if (action === 'release') {
-      cancelDividerDrag();
-      const changed = value !== (axis === 'vertical' ? d.rail : d.gitY);
-      if (changed) {
-        if (d.column) { d.column.width = value; columnsView.reveal = true; }
-        else if (axis === 'vertical') railRatio = value / d.width;
-        else projectRatio = (value - d.top) / d.height;
-      }
-      return changed || !graphics;
-    }
-    if (value === dividerDrag.value) return false;
-    dividerDrag.value = value;
-    writeGuide();
-    return !graphics;
+      columnsView.splitWidth = value;
+      columnsView.alignSplit = true;
+    } else if (d.column) {
+      d.column.width = value;
+      columnsView.reveal = true;
+    } else if (axis === 'vertical') railRatio = value / d.width;
+    else projectRatio = (value - d.top) / d.height;
+    return true;
   }
   if (action !== 'press' || button !== 'left' || conflict || insideRect(geometry.menuBar, x, y)) return;
   const inside = rect => x >= rect.x && x < rect.x + rect.columns && y >= rect.y && y < rect.y + rect.rows;
@@ -1408,18 +1358,17 @@ function click(mouse, frame) {
     const delta = action === 'scroll-left' ? -5 : 5;
     if (view.type === 'editor') scrollWithWheelX(view.doc, delta);
     else if (view.content) scrollWithWheelX(view, delta);
-    else return false;
-    return true;
+    return false;
   }
   if (action === 'scroll-up' || action === 'scroll-down') {
     const step = action === 'scroll-up' ? -3 : 3;
     if (inProject || inGit) {
       scrollWithWheel(inProject ? treeWheel : gitWheel, step);
-      return true;
+      return false;
     }
     if (view.type === 'editor') scrollWithWheel(view.doc, step, layout(view.doc).lines.length - 1);
     else if (view.content) scrollWithWheel(view, step, view.content.length - 1);
-    return true;
+    return false;
   }
   if (action !== 'press' || mouse.button !== 'left') return false;
   stopWheel();
@@ -1428,7 +1377,7 @@ function click(mouse, frame) {
     if (inside(geometry.browseButton)) { toggleColumns(); return true; }
     focus = 'tree';
     const row = y - projectPane.y - 1;
-    if (row >= 0 && row < projectRows) {
+    if (row >= 0) {
       if (files[treeTop + row]) { blankClick = undefined; treeIndex = treeTop + row; openFile(files[treeIndex]); }
       else clickBlankProject(mouse);
     }
@@ -1437,7 +1386,7 @@ function click(mouse, frame) {
     focus = 'git';
     const row = y - gitPane.y - 1;
     const file = geometry.gitList?.[gitTop + row];
-    if (row >= 0 && row < gitRows && file) openChange(file, true);
+    if (row >= 0 && file) openChange(file, true);
   } else {
     focus = 'main';
     if (geometry.zoomButton && inside(geometry.zoomButton)) { toggleZoom(); return true; }
@@ -1700,70 +1649,6 @@ function selectColumn(column, index) {
   state.reveal = true;
 }
 
-const columnGap = 1;
-function layoutColumns(defaultWidth, terminalWidth, height, preview, splitLimit) {
-  const state = columnsView;
-  const budget = preview && state.splitWidth !== undefined ? Math.max(defaultWidth, Math.min(state.splitWidth, splitLimit)) : defaultWidth;
-  const { columns, active } = state;
-  const rows = Math.max(1, height - 1);
-  const min = Math.min(17, budget - (preview ? 0 : columnGap));
-  const max = Math.min(budget, Math.max(min, Math.floor(terminalWidth * .55)));
-  const width = list => clamp(list.width ?? 23, min, max);
-  const offsets = [0];
-  for (const list of columns) offsets.push(offsets.at(-1) + width(list) + columnGap);
-  const splitMin = width(columns.at(-1));
-  const splitWidth = preview && state.splitWidth !== undefined ? clamp(state.splitWidth, splitMin, budget) : undefined;
-  const extra = Math.max(0, (splitWidth ?? 0) - (offsets.at(-1) - columnGap));
-  offsets[offsets.length - 1] += extra;
-  const total = offsets.at(-1) - columnGap;
-  const split = preview ? { minRail: splitMin, maxRail: splitLimit } : undefined;
-  if (state.reveal) {
-    stopWheelScrollX();
-    state.scrollWidth = undefined;
-    state.alignSplit = true;
-    const target = active + Number(Boolean(columns[active + 1] && width(columns[active]) + width(columns[active + 1]) + columnGap <= budget));
-    state.first = Math.min(state.first, active);
-    for (let total = -columnGap, i = target; i >= state.first; i--) {
-      total += width(columns[i]) + columnGap;
-      if (total > budget) { state.first = i + 1; break; }
-    }
-    const list = columns[active];
-    if (list.selected >= 0) list.top = scroll(list.selected, list.top, rows);
-    state.reveal = false;
-  }
-  state.first = clamp(state.first, 0, columns.length - 1);
-  const viewport = Math.min(splitWidth ?? state.scrollWidth ?? budget, budget, total);
-  const maxLeft = total - viewport;
-  if (splitWidth !== undefined && state.alignSplit) {
-    state.left = maxLeft;
-    state.scrollWidth = viewport;
-    state.alignSplit = false;
-  }
-  const items = [];
-  if (state.scrollWidth !== undefined) {
-    state.left = clamp(state.left, 0, maxLeft);
-    state.first = lowerBound(offsets, state.left + 1) - 1;
-    for (let index = state.first; index < columns.length && offsets[index] - state.left < viewport; index++) {
-      items.push({ index, offset: offsets[index] - state.left, rail: offsets[index + 1] - offsets[index] - columnGap, maxRail: max });
-    }
-    return { items, rows, min, offsets, maxLeft, width: preview ? viewport : budget, viewport, split };
-  }
-  let used = 0;
-  for (let index = state.first; index < columns.length && budget - used >= min; index++) {
-    const reserve = preview ? 0 : columnGap;
-    const maxRail = Math.min(max, budget - used - reserve);
-    const preferred = width(columns[index]);
-    if (used && preferred > maxRail) break;
-    const rail = Math.min(preferred, Math.max(min, maxRail));
-    items.push({ index, offset: used, rail, maxRail });
-    used += rail + columnGap;
-  }
-  if (!preview) return { items, rows, min, offsets, maxLeft, width: budget, viewport };
-  const occupied = used - columnGap;
-  for (const item of items) item.maxRail = Math.min(item.maxRail, item.rail + budget - occupied);
-  return { items, rows, min, offsets, maxLeft: total - occupied, width: occupied, viewport: occupied, split };
-}
-
 const pathModifier = () => ctrlHeld || altHeld || mouseCtrl || mouseAlt;
 function pathBreadcrumbs(directory, clip, base = '', origin = root) {
   const absolute = origin === '/';
@@ -1806,7 +1691,8 @@ function drawPathBreadcrumbs(frame, clip, crumbs, x, y) {
     const active = tile.enabled && insideRect(rect, x, y);
     const bg = active ? C.blueSelection : tile.enabled ? C.active : C.header;
     paint(frame, rect, { bg });
-    label(rect.x, tile.text, tile.enabled ? C.ink : C.muted, bg, active);
+    const fg = tile.enabled ? C.ink : C.muted;
+    label(rect.x, tile.text, fg, bg, active);
     label(rect.x + rect.columns, '/', C.muted, C.header);
     if (active) hovered = tile.path;
   }
@@ -1852,7 +1738,7 @@ function drawColumns(frame, pane, { items, rows, min, offsets, maxLeft, viewport
     const x = pane.x + offset;
     const list = columns[index];
     const start = Math.max(pane.x, x), end = Math.min(pane.x + pane.columns, x + rail);
-    const rect = box(start, pane.y + 1, end - start, rows);
+    const rect = box(start, pane.y + 1, end - start, pane.rows - 1 - geometry.menuRows);
     const inner = rect;
     painted.push({ rect, index });
     if (maxRail >= min && x + rail >= pane.x && x + rail <= pane.x + pane.columns) {
@@ -1922,6 +1808,7 @@ function drawRenameInput(frame, x, y, clip, bg) {
   const fieldX = Math.max(clip.x, x);
   const room = clip.x + clip.columns - fieldX;
   if (room < 1) return;
+  paint(frame, box(fieldX, y, room, 1), { bg });
   const input = display(rename.value);
   const caret = widthOf(display(rename.value.slice(0, rename.cursor)));
   const skip = indexAt(input, Math.max(0, caret - room + 1));
@@ -2173,6 +2060,7 @@ function handleEntryDrag(mouse, frame) {
     if (button !== 'left' || conflict || prompt || finding() || dividerDrag || insideRect(geometry?.menuBar, x, y)) return;
     const hit = projectHit(x, y);
     if (!hit?.entry) return;
+    stopWheel();
     if (prefixMode) togglePrefix();
     entryDrag = { entry: hit.entry, press: mouse };
     return true;
@@ -2205,7 +2093,7 @@ function renameKey(key) {
   const { value, cursor, anchor } = rename;
   const from = Math.min(cursor, anchor), to = Math.max(cursor, anchor);
   const points = [0];
-  for (const char of value) points.push(points.at(-1) + char.length);
+  while (points.at(-1) < value.length) points.push(clusterEnd(clusterAt(value, points.at(-1))));
   const prior = points[lowerBound(points, cursor) - 1] ?? 0;
   const next = points[lowerBound(points, cursor + 1)] ?? value.length;
   if (ctrl && base === 'a') { rename.anchor = 0; rename.cursor = value.length; }
@@ -2270,6 +2158,7 @@ function columnsKey(key) {
           state.scrollWidth = geometry.columnViewport;
         }
         scrollWithWheelX(state, direction * 5);
+        return false;
       }
       return true;
     }
@@ -2277,8 +2166,8 @@ function columnsKey(key) {
     const list = hit && state.columns[hit.index];
     if (!list) return false;
     if (action === 'scroll-up' || action === 'scroll-down') {
-      list.top = clamp(list.top + (action === 'scroll-up' ? -3 : 3), 0, Math.max(0, list.entries.length - geometry.columnRows));
-      return true;
+      scrollWithWheel(list, action === 'scroll-up' ? -3 : 3, Math.max(0, list.entries.length - geometry.columnRows));
+      return false;
     }
     if (left) {
       state.typeSelect = undefined;

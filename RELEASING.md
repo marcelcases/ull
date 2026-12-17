@@ -11,6 +11,16 @@ npm test
 ./ull .
 ```
 
+## Interaction checks
+
+Run `npm run bench -- --check` after building. `npm run bench -- --rtt 40` models 40 ms of round-trip delay; it measures PTY output, not display time or real SSH throughput. Compare initial draw, scroll traffic, divider drag, opening a file, and memory at rest.
+
+| Terminal mode | Check |
+| --- | --- |
+| Ghostty and Rex | Check pixel reports, pointer alignment, resize on release, zoom, and clipboard over SSH. |
+| Kitty graphics | Confirm only the guide moves during a drag, including across column boundaries. |
+| No graphics (`TMUX=1`) | Check text lists, native editing, keyboard navigation, and block previews. |
+
 ## Website
 
 Preview with `python3 -m http.server 8874 --bind 127.0.0.1 --directory site`. Edit `scenes()` in `scripts/capture-demo.py`, then run `npm run build` and `python3 scripts/capture-demo.py`. The recorder drives real ull in a temporary Git project at two terminal sizes and writes ANSI timelines, real Kitty sprites and their cell placements, and pinned xterm.js assets to `site/terminal/`. The page replays ANSI in xterm.js and draws Kitty sprites on a device-pixel canvas. The recorder handles ull's Kitty transmissions and virtual placements; the browser is not a general Kitty emulator.
