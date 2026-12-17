@@ -12,6 +12,7 @@ import { resizeGuide } from './resize-guide.mjs';
 import { literalSearch, lowerBound } from './search.mjs';
 import { imageViewer, isImage } from './images.mjs';
 import { detectLanguage } from './language.mjs';
+import { csvColors } from './csv.mjs';
 // Load only the grammar the user opens, after the first editor frame.
 const loadedGrammars = new Map(), readyGrammars = new Map();
 function highlighter(language) {
@@ -23,7 +24,7 @@ function highlighter(language) {
 const extensions = new Map(Object.entries({
   js: 'javascript', jsx: 'javascript', mjs: 'javascript', cjs: 'javascript',
   ts: 'typescript', tsx: 'typescript', mts: 'typescript', cts: 'typescript',
-  json: 'json', jsonc: 'json', yaml: 'yaml', yml: 'yaml', toml: 'ini', ini: 'ini',
+  csv: 'csv', json: 'json', jsonc: 'json', yaml: 'yaml', yml: 'yaml', toml: 'ini', ini: 'ini',
   sh: 'bash', bash: 'bash', zsh: 'bash', py: 'python', pyi: 'python', md: 'markdown', markdown: 'markdown',
   html: 'xml', htm: 'xml', xml: 'xml', svg: 'xml', vue: 'xml', css: 'css', scss: 'scss',
   c: 'c', h: 'c', cc: 'cpp', cpp: 'cpp', cxx: 'cpp', hpp: 'cpp', cs: 'csharp',
@@ -413,9 +414,12 @@ function documentLanguage(doc) {
   return languageFor(doc.path) ?? (doc.detectedLanguage ??= detectLanguage(doc.value) || '');
 }
 function highlighted(doc, lines) {
-  if (doc.value.length > 96000) return null;
   const language = documentLanguage(doc);
-  if (!language) return null;
+  if (language === 'csv') {
+    if (doc.csvLines !== lines) { doc.csvLines = lines; doc.csvColor = csvColors(lines); }
+    return doc.csvColor;
+  }
+  if (!language || doc.value.length > 96000) return null;
   if (doc.syntaxValue !== doc.value && doc.requestedSyntax !== doc.value) {
     const value = doc.requestedSyntax = doc.value;
     if (syntaxTimer) {
@@ -439,6 +443,7 @@ function highlighted(doc, lines) {
   return doc.syntaxLines;
 }
 function styledLine(doc, value, index, colors) {
+  if (typeof colors === 'function') return colors(index);
   if (doc.syntaxSource?.[index] === value && colors?.[index]) return colors[index];
   if (!colors || value.length > 2048) return [{ value }];
   const language = documentLanguage(doc), hl = readyGrammars.get(language);
@@ -472,7 +477,7 @@ async function colorPatch(state) {
   const patch = state.patch;
   if (!language || patch.reduce((n, row) => n + row.text.length, 0) > 96000) return;
   try {
-    const hl = await highlighter(language);
+    const hl = language === 'csv' ? null : await highlighter(language);
     if (view !== state || state.patch !== patch) return;
     await new Promise(resolve => setImmediate(resolve));
     if (view !== state || state.patch !== patch) return;
@@ -481,8 +486,11 @@ async function colorPatch(state) {
       for (const skip of ['add', 'del']) {
         const side = hunk.filter(row => row.type !== skip);
         if (!side.length) continue;
-        const colors = tokenize(hl, language, side.map(row => row.text).join('\n'));
-        side.forEach((row, i) => { if (!row.syntax || row.type === 'context' && skip === 'del') row.syntax = colors[i]; });
+        const lines = side.map(row => row.text);
+        const colors = hl ? tokenize(hl, language, lines.join('\n')) : csvColors(lines);
+        side.forEach((row, i) => {
+          if (!row.syntax || row.type === 'context' && skip === 'del') row.syntax = hl ? colors[i] : colors(i);
+        });
       }
       hunk = [];
     }

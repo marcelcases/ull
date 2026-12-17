@@ -13,6 +13,20 @@ import { lastEdited } from './time.mjs';
 import { resizeGuide } from './resize-guide.mjs';
 import { literalSearch, lowerBound } from './search.mjs';
 import { detectLanguage } from './language.mjs';
+import { csvColors } from './csv.mjs';
+
+test('CSV colors follow columns through empty fields, escaped quotes and multiline values', () => {
+  const lines = ['name,,note', 'α,,"one,""two""', 'three",tail', 'β,ok,done'];
+  const row = csvColors(lines);
+  const last = row(3), header = row(0), first = row(1), continued = row(2);
+  assert.deepEqual([header, first, continued, last].map(spans => spans.map(span => span.value).join('')), lines);
+  assert.deepEqual(first.map(span => span.value), ['α', ',,', '"one,""two""']);
+  assert.equal(first[0].fg, header[0].fg);
+  assert.equal(continued[0].fg, header[2].fg);
+  assert.equal(last[0].fg, header[0].fg);
+  assert.equal(last[4].fg, header[2].fg);
+  assert.equal(new Set([last[0].fg, last[2].fg, last[4].fg]).size, 3);
+});
 import { decodeImage, imageRect, imageViewport, imageViewer, isImage } from './images.mjs';
 
 test('image zoom centers, clamps panning on both axes and resets to fit', () => {
