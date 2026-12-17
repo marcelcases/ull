@@ -7,7 +7,7 @@ ull is a mouse-first terminal text editor for following coding-agent changes. Br
 - **See changes live.** Follow Git diffs and the current branch, or track filesystem changes without Git.
 - **Review and edit in place.** Jump from a diff into the working file and make a fix without leaving ull.
 - **Find what matters.** Search syntax-highlighted files and diffs, or jump to the next unread change.
-- **Browse in columns.** Navigate nested folders with a live preview and resize columns by dragging their dividers.
+- **Browse in columns.** Navigate nested folders with a live preview and drag dividers to resize panes.
 
 ## Install
 
@@ -19,7 +19,7 @@ macOS Apple Silicon and glibc-based Linux (x86-64 or ARM64). No `sudo`, Node.js,
 
 ## Terminal support
 
-[Ghostty](https://ghostty.org/) and [Rex](https://www.superlogical.com/rex) are the recommended terminals for ull. For the best experience, use a terminal with true color, mouse reporting, and the Kitty graphics protocol for icons and rounded corners. Without Kitty graphics, ull uses text fallbacks. Clipboard copying requires OSC 52 support; held-key shortcuts work best with the Kitty keyboard protocol.
+[Ghostty](https://ghostty.org/) and [Rex](https://www.superlogical.com/rex) are the recommended terminals for ull. For the best experience, use a terminal with true color, mouse reporting, and the Kitty graphics protocol for icons, rounded corners, and image previews. All text uses the terminal font. Without Kitty graphics, ull uses text fallbacks. Clipboard copying requires OSC 52 support; held-key shortcuts work best with the Kitty keyboard protocol.
 
 ## Quick start
 
@@ -27,6 +27,7 @@ macOS Apple Silicon and glibc-based Linux (x86-64 or ARM64). No `sudo`, Node.js,
 - `ull ~/my-project` opens the specified directory in project mode.
 - View PNG, JPEG, WebP, GIF, AVIF and TIFF in Columns or open them read-only. Use `−` / `+` to zoom, drag to pan, and `Fit` to reset. Displays the first frame, up to 32 MiB and 64 MP.
 - `ull ~/my-project/README.md` opens a single file without the project or Changes panels. Edit text and press `Ctrl+S` to save.
+- CSV fields are colored by column. Text over 512 KiB opens read-only with Find, Go to line and selection copying (up to 1 MiB). Indexing stops at binary data. Lines over 64 KiB span multiple numbered rows.
 
 Use `ull --version` (`-v`) to check the installed version, `ull --update` (`-u`) to update, or `ull remove` (`-r`) to remove ull. Update and removal do not touch source checkouts.
 

@@ -31,4 +31,7 @@ chmod +x "$stage/ull" "$stage/node_modules/.bin/node"
 (cd "$stage" && ./node_modules/.bin/node -e 'require("sharp"); require("highlight.js/lib/core"); require("highlight.js/lib/languages/markdown")')
 asset=ull-$version-$platform.tar.gz
 tar -C "$stage" -czf "$out/$asset" .
+bytes=$(wc -c < "$out/$asset")
+echo "$asset: $bytes bytes"
+[ "$bytes" -le 67108864 ] || { echo 'Archive exceeds 64 MiB' >&2; exit 1; }
 (cd "$out" && shasum -a 256 "$asset" > "$asset.sha256")

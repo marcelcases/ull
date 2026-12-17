@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.4.0
+
+- Browse large text files read-only with background indexing, Find, Go to line, and selection copying.
+- Read self-extracting script headers without loading embedded binaries.
+- Highlight CSV columns in the editor, previews, and diffs.
+- Update edited lines incrementally and detect external changes in standalone mode.
+- Smooth scrolling across panels and resize panes only when releasing the divider.
+- Compress Kitty graphics and adapt image detail to the terminal’s pixel dimensions.
+- Keep text native and improve folder chevrons, scrollbars, and resize guides.
+
 ## v0.3.2
 
 - Avoid black seams between image tiles when zooming with Kitty Graphics.
