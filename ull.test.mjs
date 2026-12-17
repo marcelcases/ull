@@ -28,6 +28,69 @@ test('CSV colors follow columns through empty fields, escaped quotes and multili
   assert.equal(new Set([last[0].fg, last[2].fg, last[4].fg]).size, 3);
 });
 import { decodeImage, imageRect, imageViewport, imageViewer, isImage } from './images.mjs';
+import { imageCache, upload } from './graphics.mjs';
+import { deflateSync, inflateSync } from 'node:zlib';
+import { randomBytes } from 'node:crypto';
+
+test('Kitty chunks round-trip compressed RGBA without exceeding 4096 characters', () => {
+  const pixels = randomBytes(96 * 64 * 4);
+  const wire = upload(42, 96, 64, deflateSync(pixels, { level: 1 })).toString();
+  assert.ok(wire.startsWith('\x1b_Ga=t,f=32,o=z,s=96,v=64,i=42,q=2,m=1;'));
+  const chunks = [...wire.matchAll(/m=([01]);([^\x1b]*)\x1b\\/g)];
+  assert.ok(chunks.length > 1);
+  chunks.forEach(([, more, data], i) => {
+    assert.equal(more, i === chunks.length - 1 ? '0' : '1');
+    assert.ok(data.length <= 4096);
+  });
+  assert.deepEqual(inflateSync(Buffer.from(chunks.map(match => match[2]).join(''), 'base64')), pixels);
+});
+
+test('image cache evicts by bytes and recency, including retained zlib payloads', () => {
+  const cache = imageCache(20);
+  cache.set('a', { pixels: Buffer.alloc(8), compressed: Buffer.alloc(4) });
+  cache.set('b', { pixels: Buffer.alloc(8) });
+  assert.equal(cache.bytes, 20);
+  assert.ok(cache.get('a'));
+  cache.set('c', { pixels: Buffer.alloc(4) });
+  assert.equal(cache.get('b'), undefined);
+  assert.equal(cache.bytes, 16);
+});
+
+test('physical cells control image aspect ratio and icon raster dimensions', () => {
+  const cellSize = { width: 16, height: 24 };
+  const rect = imageRect({ x: 0, y: 0, columns: 62, rows: 62 }, { width: 600, height: 600 }, cellSize);
+  assert.deepEqual([rect.columns, rect.rows], [60, 40]);
+  const app = createTestApp({ graphics: true, cellSize, columns: 10, rows: 3,
+    view: frame => drawFilterIcon(frame, 0, 0, '#23272e', '#e1e6eb') });
+  assert.match(Buffer.from(app.graphics()).toString(), /f=32,o=z,s=32,v=24,/);
+});
+
+test('high resolution pan reuses the viewport until it crosses the overscan margin', async () => {
+  let ready = Promise.withResolvers();
+  const draw = imageViewer(() => ready.resolve());
+  const camera = { zoom: 2, x: 0, y: 0 };
+  function render() {
+    const app = createTestApp({ graphics: true, cellSize: { width: 18, height: 36 }, rows: 30, columns: 90,
+      view: frame => draw(frame, frame.rect, 'docs/prefix.png', 'test', camera) });
+    return Buffer.from(app.graphics()).toString();
+  }
+  render();
+  await ready.promise;
+  ready = Promise.withResolvers();
+  assert.match(render(), /o=z,s=1024,/);
+  await ready.promise;
+  ready = Promise.withResolvers();
+  const first = render();
+  assert.match(first, /o=z,s=1482,v=1208,/);
+  camera.x += 5;
+  assert.doesNotMatch(render(), /a=t,/);
+  camera.x += 15;
+  assert.doesNotMatch(render(), /a=t,/);
+  await ready.promise;
+  const next = render();
+  assert.match(next, /o=z,s=1482,v=1208,/);
+  assert.equal((next.match(/a=t,/g) ?? []).length, 1);
+});
 
 test('image zoom centers, clamps panning on both axes and resets to fit', () => {
   const body = { x: 2, y: 1, columns: 82, rows: 32 };

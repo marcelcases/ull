@@ -1,6 +1,7 @@
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
-import { createCells, createImage, drawImage, freeImage, setCell, setCluster } from 'tui';
+import { createCells, createImage, freeImage, setCell, setCluster } from 'tui';
+import { cellPixels, drawImage, imageCache, prepareImage } from './graphics.mjs';
 
 export const isImage = path => /\.(?:png|jpe?g|webp|gif|avif|tiff?)$/i.test(path);
 const maxBytes = 32 * 1024 * 1024;
@@ -11,7 +12,7 @@ function raster(bytes) {
   return /^(?:\x89PNG\r\n\x1a\n|\xff\xd8\xff|GIF8[79]a|RIFF....WEBP|II\x2a\0|MM\0\x2a|....ftyp(?:avif|avis|mif1))/s.test(head);
 }
 
-export async function decodeImage(path, detail = 1) {
+async function openRaster(path) {
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   let bytes;
   try {
@@ -27,22 +28,34 @@ export async function decodeImage(path, detail = 1) {
   } finally { await file.close(); }
   if (!raster(bytes)) throw Error('Unsupported image.');
   const { default: sharp } = await import('sharp');
-  const { data, info } = await sharp(bytes, { limitInputPixels: 64_000_000, pages: 1 })
-    .autoOrient().resize(1024 * detail, 768 * detail, { fit: 'inside', withoutEnlargement: true })
+  return sharp(bytes, { limitInputPixels: 64_000_000, pages: 1 }).autoOrient();
+}
+
+async function pixels(source, width, height) {
+  const { data, info } = await source.resize(width, height, { fit: 'inside', withoutEnlargement: true })
     .toColourspace('srgb').ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   return createImage(data, info.width, info.height);
 }
 
-export function imageRect(body, image) {
+export async function decodeImage(path, detail = 1, bounds) {
+  const source = await openRaster(path);
+  const meta = await source.metadata();
+  const image = await pixels(source, Math.min(1024 * detail, bounds?.width ?? Infinity),
+    Math.min(768 * detail, bounds?.height ?? Infinity));
+  image.original = meta.autoOrient ?? { width: meta.width, height: meta.height };
+  return image;
+}
+
+export function imageRect(body, image, cell = { width: 1, height: 2 }) {
   const width = Math.max(0, body.columns - 2), height = Math.max(0, body.rows - 2);
-  const scale = Math.min(width / image.width, height * 2 / image.height);
-  const columns = Math.min(width, Math.max(1, Math.round(image.width * scale)));
-  const rows = Math.min(height, Math.max(1, Math.round(image.height * scale / 2)));
+  const scale = Math.min(width * cell.width / image.width, height * cell.height / image.height);
+  const columns = Math.min(width, Math.max(1, Math.round(image.width * scale / cell.width)));
+  const rows = Math.min(height, Math.max(1, Math.round(image.height * scale / cell.height)));
   return { x: body.x + Math.floor((body.columns - columns) / 2), y: body.y + Math.floor((body.rows - rows) / 2), columns, rows };
 }
 
-export function imageViewport(body, image, camera) {
-  const fit = imageRect(body, image);
+export function imageViewport(body, image, camera, cell) {
+  const fit = imageRect(body, image, cell);
   const columns = Math.round(fit.columns * camera.zoom), rows = Math.round(fit.rows * camera.zoom);
   const limitX = Math.max(0, columns - body.columns), limitY = Math.max(0, rows - body.rows);
   const left = Math.round(Math.max(0, Math.min(limitX, limitX / 2 + camera.x)));
@@ -80,8 +93,8 @@ function viewportTile(image, body, rect, previous) {
   const bottom = Math.min(rect.rows, body.y + body.rows - rect.y);
   if (previous && previous.x <= left && previous.y <= top &&
       previous.x + previous.columns >= right && previous.y + previous.rows >= bottom) return previous;
-  const extraX = Math.min(12, Math.floor((256 - (right - left)) / 2));
-  const extraY = Math.min(8, Math.floor((256 - (bottom - top)) / 2));
+  const extraX = Math.max(0, Math.min(12, Math.floor((256 - (right - left)) / 2)));
+  const extraY = Math.max(0, Math.min(8, Math.floor((256 - (bottom - top)) / 2)));
   const x = Math.max(0, left - extraX), y = Math.max(0, top - extraY);
   return imageTile(image, rect.columns, rect.rows, x, y,
     Math.min(rect.columns, right + extraX) - x, Math.min(rect.rows, bottom + extraY) - y);
@@ -116,63 +129,103 @@ function drawTile(frame, body, rect, tile, source) {
   }
 }
 
-// One decode in flight, one pending selection. Only the visible image stays on the terminal.
+// Keep a single high-resolution crop, splitting only at Kitty's placement limit.
+const regionBudget = 32 * 1024 * 1024;
+async function refine(request, plan) {
+  const { rect, area, cell } = plan;
+  const source = request.source ??= await openRaster(request.path);
+  const original = request.image.original;
+  const scale = Math.min(1, Math.sqrt(regionBudget / (4 * area.columns * area.rows * cell.width * cell.height)));
+  const tiles = [];
+  for (let y = area.y; y < area.y + area.rows; y += 256) {
+    for (let x = area.x; x < area.x + area.columns; x += 256) {
+      if (request.plan !== plan) return;
+      const tile = imageTile(original, rect.columns, rect.rows, x, y,
+        Math.min(256, area.x + area.columns - x), Math.min(256, area.y + area.rows - y));
+      const crop = source.clone().extract({ left: Math.min(tile.sx, original.width - 1),
+        top: Math.min(tile.sy, original.height - 1), width: tile.width, height: tile.height });
+      const image = await pixels(crop, Math.max(1, Math.floor(tile.columns * cell.width * scale)),
+        Math.max(1, Math.floor(tile.rows * cell.height * scale)));
+      tile.image = await prepareImage(image);
+      tiles.push(tile);
+    }
+  }
+  return tiles;
+}
+
 export function imageViewer(redraw) {
-  const cache = new Map();
+  const cache = imageCache(12 * 1024 * 1024);
   let current, active, visible, timer, placement;
   async function load() {
     timer = undefined;
     if (active || !current || current.error) return;
-    const request = active = current;
-    const detail = request.image ? request.wanted : 1;
-    if (detail === 1 && request.image) { active = undefined; return; }
+    const request = active = current, plan = request.plan;
     try {
-      const image = await decodeImage(request.path, detail);
-      if (detail === 1) {
+      if (!request.image) {
+        const image = await decodeImage(request.path, 1, request.bounds);
+        if (request.bounds) await prepareImage(image);
         request.image = image;
         cache.set(request.key, image);
-        if (cache.size > 3) cache.delete(cache.keys().next().value);
-      } else if (current === request) request.detailed = image;
-      request.full = image.width < 1024 * detail && image.height < 768 * detail;
+      } else if (plan) {
+        plan.tiles = await refine(request, plan);
+      }
     } catch {
-      if (detail === 1) request.error = 'Cannot display image (limit: 32 MiB / 64 MP).';
+      if (!request.image) request.error = 'Cannot display image (limit: 32 MiB / 64 MP).';
+      else if (plan) plan.failed = true;
+    } finally {
+      active = undefined;
+      redraw();
     }
-    request.level = detail;
-    active = undefined;
-    redraw();
+  }
+  function release(frame, group) {
+    for (const tile of group?.tiles ?? []) if (tile.image) freeImage(frame, tile.image);
   }
   return (frame, body, path, stamp, camera) => {
     const key = path && `${path}\0${stamp}`;
     if (current?.key !== key) {
       clearTimeout(timer);
       timer = undefined;
-      const image = cache.get(key);
-      current = path ? { key, path, image, level: image ? 1 : 0,
-        full: image && image.width < 1024 && image.height < 768 } : undefined;
+      release(frame, current?.plan);
+      if (current) current.plan = undefined;
+      current = path ? { key, path, image: cache.get(key) } : undefined;
     }
-    const wanted = frame.graphics && camera?.zoom > 1 ? Math.min(4, camera.zoom) : 1;
-    if (current && current.wanted !== wanted) {
-      current.wanted = wanted;
-      if (current.image) { clearTimeout(timer); timer = undefined; }
-    }
-    if (current && !current.error && !active && !timer && (!current.image || !current.full && wanted > current.level)) {
-      timer = setTimeout(load, current.image ? 85 : 45);
-    }
-    const image = wanted > 1 && current?.detailed || current?.image;
+    const cell = cellPixels(frame);
+    if (current && !current.image && frame.graphics) current.bounds = {
+      width: Math.max(1, body.columns - 2) * cell.width, height: Math.max(1, body.rows - 2) * cell.height,
+    };
+    const image = current?.image;
     if (visible && visible !== image) freeImage(frame, visible);
     visible = image;
-    const rect = image && imageViewport(body, current.image, camera);
-    const tiled = rect && (image !== current.image || rect.columns > 256 || rect.rows > 256);
-    if (placement && (placement.image !== image || placement.columns !== rect.columns || placement.rows !== rect.rows)) {
-      for (const tile of placement.tiles) if (tile.image) freeImage(frame, tile.image);
+    const rect = image && imageViewport(body, image.original, camera, cell);
+    const sized = rect?.columns && rect.rows && body.columns && body.rows;
+    const high = sized && frame.graphics && (image.original.width > image.width || image.original.height > image.height) &&
+      (rect.columns * cell.width > image.width + cell.width || rect.rows * cell.height > image.height + cell.height);
+    if (image) {
+      const previous = current.plan;
+      const sameSize = previous && previous.rect.columns === rect.columns && previous.rect.rows === rect.rows &&
+        previous.cell.width === cell.width && previous.cell.height === cell.height;
+      const area = high ? viewportTile(image.original, body, rect, sameSize ? previous.area : undefined) : undefined;
+      if (area !== previous?.area) {
+        release(frame, previous);
+        current.plan = area && { area, rect, cell };
+        clearTimeout(timer);
+        timer = undefined;
+      }
+    }
+    const detail = current?.plan;
+    if (current && !current.error && !active && !timer && (!image || detail && !detail.tiles && !detail.failed)) {
+      timer = setTimeout(load, image ? 65 : 45);
+    }
+    const tiled = sized && (rect.columns > 256 || rect.rows > 256);
+    const single = tiled && frame.graphics && Math.min(body.columns, rect.columns) <= 256 && Math.min(body.rows, rect.rows) <= 256;
+    if (placement && (detail?.tiles || placement.image !== image || placement.columns !== rect.columns ||
+        placement.rows !== rect.rows || placement.single !== single)) {
+      release(frame, placement);
       placement = undefined;
     }
-    if (tiled && rect.columns && rect.rows && body.columns && body.rows) {
-      const single = frame.graphics && Math.min(body.columns, rect.columns) <= 256 && Math.min(body.rows, rect.rows) <= 256;
-      if (placement && placement.single !== single) {
-        for (const tile of placement.tiles) if (tile.image) freeImage(frame, tile.image);
-        placement = undefined;
-      }
+    if (detail?.tiles) {
+      for (const tile of detail.tiles) drawTile(frame, body, rect, tile);
+    } else if (tiled) {
       placement ??= { ...rect, image, single, tiles: single ? [] : imageTiles(image, rect.columns, rect.rows) };
       if (single) {
         const previous = placement.tiles[0];
@@ -181,8 +234,8 @@ export function imageViewer(redraw) {
         placement.tiles[0] = next;
       }
       for (const tile of placement.tiles) drawTile(frame, body, rect, tile, image);
-    } else if (image && camera.zoom > 1) drawTile(frame, body, rect, { ...rect, x: 0, y: 0, image });
-    else if (image) drawImage(frame, rect, image);
+    } else if (sized && camera.zoom > 1) drawTile(frame, body, rect, { ...rect, x: 0, y: 0, image });
+    else if (sized) drawImage(frame, rect, image);
     return current?.error;
   };
 }

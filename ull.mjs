@@ -5,7 +5,8 @@ import { watch, statSync, readFileSync, lstatSync, linkSync, unlinkSync, mkdirSy
 import { runApp, paint, text, truncate, widthOf, clusterAt, clusterEnd, createKeyReader } from 'tui';
 import { tree, scanProject, git, diff, parseStatus, gitStatusLabel, gitStatusColors, projectPathLabel } from './project.mjs';
 import { clean, display, readDocument, syncDocument, saveDocument, SaveConflict, layout, indexAt, seekCell, edit, redo, selectWord, selectLine, gotoLine, moveSelection, rectangleRange } from './editor.mjs';
-import { drawCorners, drawPill, drawZoomIcon, drawColumnsIcon, drawFourWayIcon, drawFilterIcon, drawFolderChevron, probeGraphics } from './corners.mjs';
+import { cellPixels } from './graphics.mjs';
+import { drawScroll, drawCorners, drawPill, drawZoomIcon, drawColumnsIcon, drawFourWayIcon, drawFilterIcon, drawFolderChevron, probeGraphics } from './corners.mjs';
 import { groupChanges, sortChanges, parsePatch, visiblePatch, createInbox, createLocalChanges } from './review.mjs';
 import { lastEdited } from './time.mjs';
 import { resizeGuide } from './resize-guide.mjs';
@@ -559,6 +560,7 @@ function draw(frame) {
   const minGitY = top + 5, maxGitY = end - 4;
   const rail = columnsView || singleFile || zoomed || w < 46 || h < 12 ? 0 : clamp(railRatio === undefined ? Math.min(34, Math.floor(w * 0.29)) : Math.round(railRatio * width), minRail, maxRail);
   const showViewer = !columnsView || Boolean(columnsView.file);
+  const cell = cellPixels(frame);
   const menuLayout = layoutPrefix(right - left, h, Boolean(rail));
   const menuRows = menuLayout.length;
   const columnLayout = columnsView && layoutColumns(showViewer ? Math.max(10, maxRail) : right - left, w, height - menuRows, showViewer, Math.max(10, width - 24));
@@ -591,7 +593,7 @@ function draw(frame) {
   const surface = doc ?? (view.content ? view : undefined);
   if (surface) surface.left = clamp(surface.left ?? 0, 0, maxLeft);
   const activity = scrollActivity(surface);
-  geometry = { projectPane, gitPane, mainPane, projectRows, gitRows, body, gutter, maxLeft, menuRows, editorColumns: editor ? columns : undefined };
+  geometry = { cell, projectPane, gitPane, mainPane, projectRows, gitRows, body, gutter, maxLeft, menuRows, editorColumns: editor ? columns : undefined };
   if (rail) geometry.dividers = {
     vertical: box(left + rail, top, 2, height), horizontal: box(left, gitY - 1, rail, 1),
     rail, gitY, left, top, width, height, minRail, maxRail, minGitY, maxGitY,
@@ -846,7 +848,7 @@ function draw(frame) {
       const { start: first, thumb } = geometry.vertical;
       const last = first + thumb - 1;
       for (let i = 0; i < body.rows; i++) {
-        text(frame, mapX, body.y + i, '▎', { fg: i >= first && i <= last ? scrollThumb : scrollTrack, bg: C.canvas });
+        drawScroll(frame, mapX, body.y + i, i >= first && i <= last ? scrollThumb : scrollTrack, C.canvas);
       }
     }
     if (editing && !prefixMode && row >= doc.top && row < doc.top + body.rows && col >= doc.left && col <= doc.left + available) frame.cursor = { x: gutter + col - doc.left, y: body.y + row - doc.top };
@@ -936,7 +938,7 @@ function draw(frame) {
       for (let i = 0; i < body.rows; i++) {
         const active = i >= first && i <= last, type = marks.get(i);
         const fg = type === 'add' ? (active ? '#649e8e' : '#3f6b60') : type === 'del' ? (active ? '#a7717c' : '#6b3f47') : active ? scrollThumb : scrollTrack;
-        text(frame, mapX, body.y + i, '▎', { fg, bg: C.canvas });
+        drawScroll(frame, mapX, body.y + i, fg, C.canvas);
       }
     }
   } else if (view.error || imageError) {
@@ -951,8 +953,7 @@ function draw(frame) {
     geometry.horizontalHover = insideRect(track, frame.pointer.x, frame.pointer.y);
     if (geometry.horizontalHover || activity.leftTimer || horizontalDrag?.surface === surface) {
       const drawTrack = (offset, width, fg) => {
-        // Terminal cells are roughly twice as tall as they are wide.
-        if (width > 0) text(frame, track.x + offset, track.y, '▁'.repeat(width), { fg, bg: C.canvas });
+        if (width > 0) drawScroll(frame, track.x + offset, track.y, fg, C.canvas, width);
       };
       drawTrack(0, start, scrollTrack);
       drawTrack(start, thumb, scrollThumb);
@@ -1191,7 +1192,7 @@ function dividerGuideRect() {
 }
 function writeGuide(force = false) {
   if (!graphics) return;
-  const output = (force ? guide() : '') + guide(dividerGuideRect(), dividerDrag?.axis);
+  const output = (force ? guide() : '') + guide(dividerGuideRect(), dividerDrag?.axis, geometry?.cell);
   if (output) process.stdout.write(output);
 }
 function cancelDividerDrag() {

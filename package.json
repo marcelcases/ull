@@ -11,7 +11,7 @@
     "highlight.js": "11.12.0",
     "node": "24.23.0",
     "sharp": "0.35.6",
-    "tui": "0.4.1"
+    "tui": "0.5.2"
   },
   "devDependencies": {
     "@xterm/xterm": "6.0.0",

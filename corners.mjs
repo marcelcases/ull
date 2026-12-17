@@ -1,4 +1,5 @@
-import { createImage, drawImage } from 'tui';
+import { createImage, text } from 'tui';
+import { cellPixels, drawImage, imageCache } from './graphics.mjs';
 
 // Probe the terminal rather than changing TERM: Rex advertises xterm-rex.
 export function probeGraphics(input = process.stdin, output = process.stdout) {
@@ -23,173 +24,96 @@ export function probeGraphics(input = process.stdin, output = process.stdout) {
   });
 }
 
-const cache = new Map();
-const cellHeight = 24;
+const cache = imageCache(4 * 1024 * 1024);
+const rgb = color => color.slice(1).match(/../g).map(value => parseInt(value, 16));
 
-function sprite(outside, inside, right, bottom) {
-  const key = `${outside}:${inside}:${right}:${bottom}`;
-  if (cache.has(key)) return cache.get(key);
-  const rgb = color => color.slice(1).match(/../g).map(value => parseInt(value, 16));
-  const outer = rgb(outside), inner = rgb(inside);
-  const width = 12, height = cellHeight, radius = 10;
-  const pixels = new Uint8Array(width * height * 4);
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const cx = right ? width - x - 0.5 : x + 0.5;
-      const cy = bottom ? height - y - 0.5 : y + 0.5;
-      const distance = Math.hypot(Math.max(0, radius - cx), Math.max(0, radius - cy));
-      const coverage = Math.min(1, Math.max(0, radius + 0.5 - distance));
-      const p = (y * width + x) * 4;
-      for (let c = 0; c < 3; c++) pixels[p + c] = Math.round(outer[c] + (inner[c] - outer[c]) * coverage);
-      pixels[p + 3] = 255;
-    }
-  }
-  const image = createImage(pixels, width, height);
-  cache.set(key, image);
-  return image;
-}
-
-export function drawPill(frame, rect, outside, inside) {
-  if (!frame.graphics) return;
-  for (const right of [false, true]) {
-    const key = `pill:${outside}:${inside}:${right}`;
-    if (!cache.has(key)) {
-      const width = 12, height = 24, radius = 10.5;
-      const pixels = new Uint8Array(width * height * 4);
-      const rgb = color => color.slice(1).match(/../g).map(value => parseInt(value, 16));
-      const outer = rgb(outside), inner = rgb(inside);
-      for (let y = 0; y < height; y++) {
-        for (let x = 0; x < width; x++) {
-          const cx = right ? width - x - 0.5 : x + 0.5;
-          const cy = Math.min(y + 0.5, height - y - 0.5);
-          const distance = Math.hypot(Math.max(0, radius - cx), Math.max(0, radius - cy));
-          const coverage = Math.min(1, Math.max(0, radius + 0.5 - distance));
-          const at = (y * width + x) * 4;
-          for (let c = 0; c < 3; c++) pixels[at + c] = Math.round(outer[c] + (inner[c] - outer[c]) * coverage);
-          pixels[at + 3] = 255;
-        }
-      }
-      cache.set(key, createImage(pixels, width, height));
-    }
-    drawImage(frame, { x: rect.x + (right ? rect.columns - 1 : 0), y: rect.y, columns: 1, rows: 1 }, cache.get(key));
-  }
-}
-
-export function drawZoomIcon(frame, x, y, zoomed, bg, fg) {
-  const key = `zoom:${zoomed}:${bg}:${fg}`;
-  if (!cache.has(key)) {
-    const width = 24, height = cellHeight;
-    const rgba = color => [...color.slice(1).match(/../g).map(value => parseInt(value, 16)), 255];
-    const base = rgba(bg), ink = rgba(fg), pixels = new Uint8Array(width * height * 4);
-    for (let row = 0; row < height; row++) {
-      for (let col = 0; col < width; col++) {
-        const dx = Math.min(col, width - 1 - col), dy = Math.min(row, height - 1 - row);
-        const inCorner = dx >= 4 && dx <= 9 && dy >= 4 && dy <= 9;
-        const stroke = zoomed ? dx >= 7 || dy >= 7 : dx <= 6 || dy <= 6;
-        pixels.set(inCorner && stroke ? ink : base, (row * width + col) * 4);
-      }
-    }
-    cache.set(key, createImage(pixels, width, height));
-  }
-  drawImage(frame, { x, y, columns: 2, rows: 1 }, cache.get(key));
-}
-
-export function drawColumnsIcon(frame, x, y, bg, fg) {
-  const key = `columns:${bg}:${fg}`;
-  if (!cache.has(key)) {
-    const width = 24, height = cellHeight;
-    const rgba = color => [...color.slice(1).match(/../g).map(value => parseInt(value, 16)), 255];
-    const base = rgba(bg), ink = rgba(fg), pixels = new Uint8Array(width * height * 4);
-    for (let row = 0; row < height; row++) {
-      for (let col = 0; col < width; col++) {
-        const bar = row >= 5 && row < height - 5 && col >= 4 && col < 20 && (col - 4) % 6 < 4;
-        pixels.set(bar ? ink : base, (row * width + col) * 4);
-      }
-    }
-    cache.set(key, createImage(pixels, width, height));
-  }
-  drawImage(frame, { x, y, columns: 2, rows: 1 }, cache.get(key));
-}
-
-export function drawFourWayIcon(frame, x, y, bg, fg) {
-  const key = `four-way:${bg}:${fg}`;
-  if (!cache.has(key)) {
-    const width = 24, height = cellHeight;
-    const rgba = color => [...color.slice(1).match(/../g).map(value => parseInt(value, 16)), 255];
-    const base = rgba(bg), ink = rgba(fg), pixels = new Uint8Array(width * height * 4);
-    for (let row = 0; row < height; row++) {
-      for (let col = 0; col < width; col++) {
-        const dx = Math.abs(col - 11.5), dy = Math.abs(row - (height - 1) / 2);
-        const length = Math.max(dx, dy), spread = Math.min(dx, dy);
-        const shaft = length <= 8.5 && spread <= .5;
-        const head = length >= 4.5 && length <= 8.5 && Math.abs(length + spread - 8.5) <= .75;
-        pixels.set(shaft || head ? ink : base, (row * width + col) * 4);
-      }
-    }
-    cache.set(key, createImage(pixels, width, height));
-  }
-  drawImage(frame, { x, y, columns: 2, rows: 1 }, cache.get(key));
-}
-
-export function drawFolderChevron(frame, x, y, expanded, bg, fg) {
-  const key = `folder-chevron:${expanded}:${bg}:${fg}`;
-  if (!cache.has(key)) {
-    const width = 12, height = cellHeight;
-    const rgb = color => color.slice(1).match(/../g).map(value => parseInt(value, 16));
+// Sample vector shapes in a 12 × 24 design grid at the terminal's device resolution.
+function sprite(frame, x, y, columns, name, bg, fg, contains) {
+  const cell = cellPixels(frame), width = cell.width * columns, height = cell.height;
+  const key = `${name}:${bg}:${fg}:${width}:${height}`;
+  let image = cache.get(key);
+  if (!image) {
     const base = rgb(bg), ink = rgb(fg), pixels = new Uint8Array(width * height * 4);
-    const points = expanded ? [[2, 10], [6, 14], [10, 10]] : [[4, 7], [9, 12], [4, 17]];
-    const distance = (x, y, [ax, ay], [bx, by]) => {
-      const dx = bx - ax, dy = by - ay;
-      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
-      return Math.hypot(x - ax - t * dx, y - ay - t * dy);
-    };
-    for (let row = 0; row < height; row++) {
-      for (let col = 0; col < width; col++) {
-        const d = Math.min(distance(col + 0.5, row + 0.5, points[0], points[1]), distance(col + 0.5, row + 0.5, points[1], points[2]));
-        const coverage = Math.max(0, Math.min(1, 1.65 - d));
-        const at = (row * width + col) * 4;
-        for (let c = 0; c < 3; c++) pixels[at + c] = Math.round(base[c] + (ink[c] - base[c]) * coverage);
-        pixels[at + 3] = 255;
+    for (let row = 0; row < height; row++) for (let col = 0; col < width; col++) {
+      let coverage = 0;
+      for (const dy of [.25, .75]) for (const dx of [.25, .75]) {
+        if (contains((col + dx) * 12 / cell.width, (row + dy) * 24 / height)) coverage += .25;
       }
+      const at = (row * width + col) * 4;
+      for (let c = 0; c < 3; c++) pixels[at + c] = Math.round(base[c] + (ink[c] - base[c]) * coverage);
+      pixels[at + 3] = 255;
     }
-    cache.set(key, createImage(pixels, width, height));
+    image = createImage(pixels, width, height);
+    cache.set(key, image, frame);
   }
-  drawImage(frame, { x, y, columns: 1, rows: 1 }, cache.get(key));
+  drawImage(frame, { x, y, columns, rows: 1 }, image);
 }
 
-export function drawFilterIcon(frame, x, y, bg, fg) {
-  const key = `filter:${bg}:${fg}`;
-  if (!cache.has(key)) {
-    const width = 24, height = cellHeight;
-    const rgb = color => color.slice(1).match(/../g).map(value => parseInt(value, 16));
-    const base = rgb(bg), ink = rgb(fg), pixels = new Uint8Array(width * height * 4);
-    // Three centered bars, longest first, with rounded ends.
-    const bars = [[3, 5, 21, 9], [6, 10, 18, 14], [9, 15, 15, 19]];
-    const coverage = (px, py, bar) => {
-      const [x0, y0, x1, y1] = bar, radius = (y1 - y0) / 2;
-      const dx = Math.max(x0 + radius - px, 0, px - (x1 - radius));
-      const dy = Math.max(y0 + radius - py, 0, py - (y1 - radius));
-      return Math.max(0, Math.min(1, radius + 0.5 - Math.hypot(dx, dy)));
-    };
-    for (let row = 0; row < height; row++) {
-      for (let col = 0; col < width; col++) {
-        let alpha = 0;
-        for (const bar of bars) alpha = Math.max(alpha, coverage(col + 0.5, row + 0.5, bar));
-        const at = (row * width + col) * 4;
-        for (let c = 0; c < 3; c++) pixels[at + c] = Math.round(base[c] + (ink[c] - base[c]) * alpha);
-        pixels[at + 3] = 255;
-      }
-    }
-    cache.set(key, createImage(pixels, width, height));
-  }
-  drawImage(frame, { x, y, columns: 2, rows: 1 }, cache.get(key));
+function corner(frame, rect, right, bottom, outside, inside, pill = false) {
+  const radius = pill ? 10.5 : 10;
+  sprite(frame, rect.x + (right ? rect.columns - 1 : 0), rect.y + (bottom ? rect.rows - 1 : 0),
+    1, `corner:${right}:${bottom}:${pill}`, outside, inside, (x, y) => {
+      const cx = right ? 12 - x : x, cy = pill ? Math.min(y, 24 - y) : bottom ? 24 - y : y;
+      return Math.hypot(Math.max(0, radius - cx), Math.max(0, radius - cy)) <= radius;
+    });
 }
 
 export function drawCorners(frame, rect, outside, top, bottom) {
   if (!frame.graphics || rect.columns < 3 || rect.rows < 2) return;
   for (const right of [false, true]) {
-    const x = rect.x + (right ? rect.columns - 1 : 0);
-    drawImage(frame, { x, y: rect.y, columns: 1, rows: 1 }, sprite(outside, top, right, false));
-    drawImage(frame, { x, y: rect.y + rect.rows - 1, columns: 1, rows: 1 }, sprite(outside, bottom, right, true));
+    corner(frame, rect, right, false, outside, top);
+    corner(frame, rect, right, true, outside, bottom);
   }
+}
+
+export function drawPill(frame, rect, outside, inside) {
+  if (frame.graphics) for (const right of [false, true]) corner(frame, rect, right, false, outside, inside, true);
+}
+
+export function drawZoomIcon(frame, x, y, zoomed, bg, fg) {
+  sprite(frame, x, y, 2, 'zoom:' + zoomed, bg, fg, (u, v) => {
+    const dx = Math.min(u, 24 - u), dy = Math.min(v, 24 - v);
+    return dx >= 4 && dx < 10 && dy >= 4 && dy < 10 && (zoomed ? dx >= 7 || dy >= 7 : dx < 7 || dy < 7);
+  });
+}
+
+export function drawColumnsIcon(frame, x, y, bg, fg) {
+  sprite(frame, x, y, 2, 'columns', bg, fg, (u, v) => v >= 5 && v < 19 && u >= 4 && u < 20 && (u - 4) % 6 < 4);
+}
+
+export function drawFourWayIcon(frame, x, y, bg, fg) {
+  sprite(frame, x, y, 2, 'four-way', bg, fg, (u, v) => {
+    const dx = Math.abs(u - 12), dy = Math.abs(v - 12);
+    const length = Math.max(dx, dy), spread = Math.min(dx, dy);
+    return length < 9 && (spread < 1 || length >= 4 && Math.abs(length + spread - 9) < 1);
+  });
+}
+
+export function drawFolderChevron(frame, x, y, expanded, bg, fg) {
+  const points = expanded ? [[2, 10], [6, 14], [10, 10]] : [[4, 7], [9, 12], [4, 17]];
+  sprite(frame, x, y, 1, 'folder:' + expanded, bg, fg, (u, v) => {
+    for (let i = 0; i < 2; i++) {
+      const [ax, ay] = points[i], [bx, by] = points[i + 1];
+      const dx = bx - ax, dy = by - ay;
+      const t = Math.max(0, Math.min(1, ((u - ax) * dx + (v - ay) * dy) / (dx * dx + dy * dy)));
+      if (Math.hypot(u - ax - t * dx, v - ay - t * dy) <= 1.15) return true;
+    }
+    return false;
+  });
+}
+
+export function drawFilterIcon(frame, x, y, bg, fg) {
+  sprite(frame, x, y, 2, 'filter', bg, fg, (u, v) => {
+    for (let i = 0; i < 3; i++) {
+      if (Math.hypot(Math.max(Math.abs(u - 12) - (7 - 3 * i), 0), v - (7 + i * 5)) <= 2) return true;
+    }
+    return false;
+  });
+}
+
+export function drawScroll(frame, x, y, fg, bg, width) {
+  if (!frame.graphics) return text(frame, x, y, width ? '▁'.repeat(width) : '▎', { fg, bg });
+  if (width) {
+    for (let i = 0; i < width; i++) sprite(frame, x + i, y, 1, 'horizontal', bg, fg, (_, v) => v >= 21);
+  } else sprite(frame, x, y, 1, 'vertical', bg, fg, u => u < 3);
 }

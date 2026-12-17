@@ -1,5 +1,6 @@
 """Record real ull ANSI streams at two terminal sizes. Run after npm run build."""
 
+import base64
 import fcntl
 import json
 import os
@@ -11,6 +12,7 @@ import subprocess
 import tempfile
 import termios
 import time
+import zlib
 from pathlib import Path
 
 
@@ -46,6 +48,7 @@ class Recording:
         fields = dict(part.split('=', 1) for part in command.split(','))
         action = fields.get('a')
         if action == 't' and fields.get('f') == '32':
+            self.compressed = fields.get('o') == 'z'
             self.transfer = (int(fields['i']), int(fields['s']), int(fields['v']), '')
         if self.transfer and action in ('t', None):
             image, width, height, payload = self.transfer
@@ -53,6 +56,8 @@ class Recording:
             if fields.get('m') == '1':
                 self.transfer = (image, width, height, payload)
             else:
+                if self.compressed:
+                    payload = base64.b64encode(zlib.decompress(base64.b64decode(payload))).decode()
                 self.images[image] = [width, height, payload]
                 self.transfer = None
         if action == 'p' and fields.get('U') == '1':
