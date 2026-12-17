@@ -9,9 +9,11 @@ export const clean = s => s.replace(/[\x00-\x1f\x7f-\x9f]/g, '�');
 export const display = s => clean(s.replaceAll('\t', '    '));
 const digest = data => createHash('sha256').update(data).digest('hex');
 
+export const editLimit = 512 * 1024;
 export function readDocument(path) {
   const stat = lstatSync(path);
-  if (!stat.isFile() || stat.size > 512 * 1024) throw Error('Not a regular text file under 512 KiB.');
+  if (!stat.isFile()) throw Error('Not a regular file.');
+  if (stat.size > editLimit) throw Error('Open large files in read-only mode.');
   const bytes = readFileSync(path);
   const eol = bytes.includes(Buffer.from('\r\n')) ? '\r\n' : '\n';
   const bom = bytes.subarray(0, 3).equals(Buffer.from([239, 187, 191]));
@@ -44,7 +46,7 @@ export class SaveConflict extends Error {
 function diskSnapshot(path) {
   const stat = lstatSync(path, { throwIfNoEntry: false });
   if (!stat) return { token: 'missing', missing: true };
-  if (!stat.isFile() || stat.size > 512 * 1024) throw Error('Destination is no longer a regular file under 512 KiB.');
+  if (!stat.isFile() || stat.size > editLimit) throw Error('Destination is no longer a regular file under 512 KiB.');
   const hash = digest(readFileSync(path));
   return { hash, mode: stat.mode & 0o777, token: `${stat.dev}:${stat.ino}:${stat.ctimeMs}:${hash}` };
 }
@@ -60,7 +62,7 @@ export function saveDocument(doc, approved) {
   };
   const disk = check();
   const bytes = Buffer.from((doc.bom ? '\uFEFF' : '') + doc.value.replaceAll('\n', doc.eol));
-  if (bytes.length > 512 * 1024) throw Error('Save exceeds the 512 KiB editor limit.');
+  if (bytes.length > editLimit) throw Error('Save exceeds the 512 KiB editor limit.');
   const temp = join(dirname(doc.path), `.ull-${randomUUID()}.tmp`);
   const fd = openSync(temp, 'wx', disk.mode ?? doc.mode);
   try {
@@ -73,24 +75,56 @@ export function saveDocument(doc, approved) {
   doc.conflict = false;
 }
 
+const lineWidth = line => /[^\x20-\x7e]/.test(line) ? widthOf(display(line)) : line.length;
+
+function rowAt(offsets, cursor) {
+  let low = 0, high = offsets.length - 1;
+  while (low < high) {
+    const mid = (low + high + 1) >>> 1;
+    if (offsets[mid] <= cursor) low = mid;
+    else high = mid - 1;
+  }
+  return low;
+}
+
 export function layout(doc) {
   const { value, cursor } = doc;
   if (doc.layoutValue !== value) {
     const lines = value.split('\n'), offsets = [0];
     let widest = 0;
     for (let i = 1; i < lines.length; i++) offsets.push(offsets[i - 1] + lines[i - 1].length + 1);
-    for (const line of lines) widest = Math.max(widest, /[^\x20-\x7e]/.test(line) ? widthOf(display(line)) : line.length);
+    for (const line of lines) widest = Math.max(widest, lineWidth(line));
     doc.layoutValue = value;
     doc.layoutData = { lines, offsets, widest };
   }
-  const { lines, offsets, widest } = doc.layoutData;
-  let low = 0, high = lines.length - 1;
-  while (low < high) {
-    const mid = (low + high + 1) >>> 1;
-    if (offsets[mid] <= cursor) low = mid;
-    else high = mid - 1;
+  const data = doc.layoutData;
+  if (data.cursor !== cursor) {
+    data.cursor = cursor;
+    data.row = rowAt(data.offsets, cursor);
+    data.col = lineWidth(data.lines[data.row].slice(0, cursor - data.offsets[data.row]));
   }
-  return { lines, offsets, widest, row: low, col: widthOf(display(lines[low].slice(0, cursor - offsets[low]))) };
+  return data;
+}
+
+// A normal keystroke changes one line. Keep prior arrays immutable for syntax jobs and undo.
+function spliceText(doc, start, removed, text) {
+  const cached = doc.layoutValue === doc.value && doc.layoutData;
+  doc.value = doc.value.slice(0, start) + text + doc.value.slice(start + removed.length);
+  if (!cached || text.includes('\n') || removed.includes('\n')) return;
+  const row = rowAt(cached.offsets, start), at = start - cached.offsets[row];
+  const previous = cached.lines[row];
+  const next = previous.slice(0, at) + text + previous.slice(at + removed.length);
+  const lines = cached.lines.slice(), offsets = cached.offsets.slice();
+  lines[row] = next;
+  const delta = text.length - removed.length;
+  if (delta) for (let i = row + 1; i < offsets.length; i++) offsets[i] += delta;
+  let widest = Math.max(cached.widest, lineWidth(next));
+  if (lineWidth(previous) === cached.widest && lineWidth(next) < cached.widest) {
+    widest = 0;
+    for (const line of lines) widest = Math.max(widest, lineWidth(line));
+  }
+  doc.layoutValue = doc.value;
+  doc.layoutData = { lines, offsets, widest };
 }
 
 // Sparse grapheme boundaries for seeking into long, horizontally scrolled lines.
@@ -143,14 +177,14 @@ const lineStartAt = (value, index) => value.lastIndexOf('\n', index - 1) + 1;
 function push(doc, start, text, removed, cursor, anchor) {
   doc.undo.push({ start, text, removed, cursor, anchor });
   doc.redo.length = 0;
-  doc.value = doc.value.slice(0, start) + text + doc.value.slice(start + removed.length);
+  spliceText(doc, start, removed, text);
   doc.anchor = doc.cursor = start + text.length;
 }
 
 export function redo(doc) {
   const change = doc.redo.pop();
   if (!change) return false;
-  doc.value = doc.value.slice(0, change.start) + change.text + doc.value.slice(change.start + change.removed.length);
+  spliceText(doc, change.start, change.removed, change.text);
   doc.undo.push(change);
   doc.cursor = change.after?.cursor ?? change.cursor + change.text.length;
   doc.anchor = change.after?.anchor ?? change.anchor + change.text.length;
@@ -350,7 +384,7 @@ export function edit(doc, key, copy, clipboard) {
   if (ctrl && base === 'z') {
     const change = doc.undo.pop();
     if (change) {
-      doc.value = value.slice(0, change.start) + change.removed + value.slice(change.start + change.text.length);
+      spliceText(doc, change.start, change.text, change.removed);
       doc.redo.push(change);
       doc.cursor = change.cursor;
       doc.anchor = change.anchor;

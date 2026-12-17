@@ -4,7 +4,9 @@ import { homedir } from 'node:os';
 import { watch, statSync, readFileSync, lstatSync, linkSync, unlinkSync, mkdirSync, renameSync, rmdirSync, openSync, closeSync, rmSync } from 'node:fs';
 import { runApp, paint, text, truncate, widthOf, clusterAt, clusterEnd, createKeyReader } from 'tui';
 import { tree, scanProject, git, diff, parseStatus, gitStatusLabel, gitStatusColors, projectPathLabel } from './project.mjs';
-import { clean, display, readDocument, syncDocument, saveDocument, SaveConflict, layout, indexAt, seekCell, edit, redo, selectWord, selectLine, gotoLine, moveSelection, rectangleRange } from './editor.mjs';
+import { pagedText } from './pages.mjs';
+import { drawReaderLine, readerMouse, orderedRange } from './ui/reader.mjs';
+import { clean, display, editLimit, readDocument, syncDocument, saveDocument, SaveConflict, layout, indexAt, seekCell, edit, redo, selectWord, selectLine, gotoLine, moveSelection, rectangleRange } from './editor.mjs';
 import { cellPixels } from './graphics.mjs';
 import { drawScroll, drawCorners, drawPill, drawZoomIcon, drawColumnsIcon, drawFourWayIcon, drawFilterIcon, drawFolderChevron, probeGraphics } from './corners.mjs';
 import { groupChanges, sortChanges, parsePatch, visiblePatch, createInbox, createLocalChanges } from './review.mjs';
@@ -265,9 +267,22 @@ async function refresh(full = false) {
       const stamp = next.get(path);
       view.mtime = mtimeOf(stamp);
       if (view.type === 'image' && view.stamp !== stamp) { view.stamp = stamp; redraw = true; }
+      if (view.type === 'paged' && view.stamp !== stampAt(join(root, path))) {
+        const previous = view;
+        openFile({ path });
+        if (view.type === 'paged') view.jump = previous.top;
+        redraw = true;
+      }
       if (view.type === 'editor' && stamps.get(path) !== stamp) {
-        view.doc = syncDocument(view.doc);
-        docs.set(path, view.doc);
+        if (Number(stamp?.split(':')[3]) > editLimit && !dirty(view.doc) && !view.doc.undo.length && !view.doc.redo.length) {
+          const top = view.doc.top;
+          openFile({ path });
+          if (view.pages) view.jump = top;
+          redraw = true;
+        } else {
+          view.doc = syncDocument(view.doc);
+          docs.set(path, view.doc);
+        }
       }
     }
     stamps.clear();
@@ -388,6 +403,15 @@ function openFile(file) {
   }
   try {
     const cached = docs.get(path);
+    if (Number(stamp?.split(':')[3]) > editLimit && (!cached || !dirty(cached) && !cached.undo.length && !cached.redo.length)) {
+      const state = view = { type: 'paged', path, stamp, mtime, top: 0, left: 0, widest: 0 };
+      state.pages = pagedText(join(root, path), stamp, () => view === state, () => app.redraw());
+      state.language = languageFor(path);
+      if (state.language && state.language !== 'csv') {
+        void highlighter(state.language).then(() => { if (view === state) app.redraw(); }).catch(() => {});
+      }
+      return;
+    }
     const doc = cached ? syncDocument(cached) : readDocument(join(root, path));
     const position = positions.get(path);
     if (!cached && position) {
@@ -442,11 +466,16 @@ function highlighted(doc, lines) {
   }
   return doc.syntaxLines;
 }
+function readerSpans(state, value) {
+  if (!state.language || value.length > 2048) return [{ value }];
+  if (state.language === 'csv') return csvColors([value])(0);
+  return styledLine(state, value, 0, []);
+}
 function styledLine(doc, value, index, colors) {
   if (typeof colors === 'function') return colors(index);
   if (doc.syntaxSource?.[index] === value && colors?.[index]) return colors[index];
   if (!colors || value.length > 2048) return [{ value }];
-  const language = documentLanguage(doc), hl = readyGrammars.get(language);
+  const language = doc.language ?? documentLanguage(doc), hl = readyGrammars.get(language);
   if (!hl) return [{ value }];
   if (doc.liveSyntax?.size >= 128 || !doc.liveSyntax) doc.liveSyntax = new Map();
   if (!doc.liveSyntax.has(value)) {
@@ -587,9 +616,10 @@ function draw(frame) {
   }
   const diffOverflow = view.content ? Math.max(0, view.widest - codeColumns) : 0;
   const body = box(mainX, top + 1, mainPane.columns, rows);
-  const columns = editor ? editorColumns(rows) : codeColumns;
-  const maxLeft = editor ? Math.max(0, editor.widest - columns) : diffOverflow;
-  const surface = doc ?? (view.content ? view : undefined);
+  const pages = showViewer && view.pages;
+  const columns = editor ? editorColumns(rows) : pages ? Math.max(1, mapX - gutter - 1) : codeColumns;
+  const maxLeft = editor ? Math.max(0, editor.widest - columns) : pages ? Math.max(0, view.widest - columns) : diffOverflow;
+  const surface = doc ?? (view.content || pages ? view : undefined);
   if (surface) surface.left = clamp(surface.left ?? 0, 0, maxLeft);
   const activity = scrollActivity(surface);
   geometry = { cell, projectPane, gitPane, mainPane, projectRows, gitRows, body, gutter, maxLeft, menuRows, editorColumns: editor ? columns : undefined };
@@ -726,7 +756,7 @@ function draw(frame) {
   }
   const name = view.path ?? '';
   const unsaved = doc && dirty(doc);
-  const badge = columnsView ? '' : unsaved ? '● Unsaved · Ctrl+S' : doc?.conflict ? 'Changed on disk' : '';
+  const badge = pages && !pages.error ? (pages.binary ? 'Read-only · Binary data hidden' : 'Read-only') : columnsView ? '' : unsaved ? '● Unsaved · Ctrl+S' : doc?.conflict ? 'Changed on disk' : '';
   const zoomButton = box(right - 5, top, 4, 1);
   const canZoom = !singleFile && !columnsView;
   const controlsEnd = canZoom ? zoomButton.x - 1 : right - 1;
@@ -940,11 +970,36 @@ function draw(frame) {
         drawScroll(frame, mapX, body.y + i, fg, C.canvas);
       }
     }
-  } else if (view.error || imageError) {
-    label(mainX + 1, body.y + Math.floor(body.rows / 2), view.error || imageError, C.warm, false, body);
+  } else if (pages && !pages.error) {
+    const max = Math.max(0, pages.count - 1);
+    if (view.jump !== undefined && (pages.done || view.jump <= max)) {
+      view.top = Math.min(max, view.jump);
+      view.jump = undefined;
+    }
+    view.top = clamp(view.top, 0, max);
+    pages.top = view.top;
+    pages.rows = body.rows;
+    const clip = box(gutter, body.y, columns, body.rows);
+    const match = visibleSearch();
+    for (let i = view.top; i < Math.min(pages.count, view.top + body.rows); i++) {
+      const y = body.y + i - view.top;
+      label(mainX + 1, y, String(i + 1).padStart(4), C.muted, false, box(mainX, y, 8, 1));
+      const raw = pages.line(i);
+      if (!raw) continue;
+      drawReaderLine(frame, view, i, raw, clip, y, readerSpans(view, raw), match);
+    }
+    if (pages.count > body.rows) {
+      setVerticalScrollbar(view, pages.count);
+      if (verticalScrollbarVisible()) {
+        const { start, thumb } = geometry.vertical;
+        for (let i = 0; i < body.rows; i++) drawScroll(frame, mapX, body.y + i, i >= start && i < start + thumb ? scrollThumb : scrollTrack, C.canvas);
+      }
+    }
+  } else if (view.error || imageError || pages?.error) {
+    label(mainX + 1, body.y + Math.floor(body.rows / 2), view.error || imageError || pages.error, C.warm, false, body);
   }
   if (maxLeft > 0 && !find && !prompt && !conflict && !menuVisible()) {
-    const track = box(doc ? gutter : diffGutter, h - 1, columns, 1);
+    const track = box(doc || pages ? gutter : diffGutter, h - 1, columns, 1);
     const thumb = Math.max(1, Math.min(columns - 1, Math.round(columns * columns / (columns + maxLeft))));
     const travel = columns - thumb;
     const start = Math.round(travel * surface.left / maxLeft);
@@ -1307,6 +1362,12 @@ function click(mouse, frame) {
   if (!overTitle && !overTip) rootHoverSuppressed = false;
   updatePointer(x, y);
   if (textDrag && (action === 'drag' || action === 'release')) return handleTextDrag(mouse, body, gutter);
+  if (view.pages && !columnsView && !conflict && !prompt && !finding() && (view.selecting || !inside(geometry.menuBar)) &&
+      readerMouse(view, mouse, geometry)) {
+    focus = 'main';
+    stopWheel();
+    return true;
+  }
   if (action === 'move' || action === 'drag') {
     const hover = (overTitle || overTip) && !conflict && !rootHoverSuppressed;
     return Boolean(viewerCrumbs) !== Boolean(geometry.viewerCrumbsActive) ||
@@ -1357,7 +1418,7 @@ function click(mouse, frame) {
     if (!inMain) return false;
     const delta = action === 'scroll-left' ? -5 : 5;
     if (view.type === 'editor') scrollWithWheelX(view.doc, delta);
-    else if (view.content) scrollWithWheelX(view, delta);
+    else if (view.content || view.pages) scrollWithWheelX(view, delta);
     return false;
   }
   if (action === 'scroll-up' || action === 'scroll-down') {
@@ -1367,6 +1428,7 @@ function click(mouse, frame) {
       return false;
     }
     if (view.type === 'editor') scrollWithWheel(view.doc, step, layout(view.doc).lines.length - 1);
+    else if (view.pages) scrollWithWheel(view, step, Math.max(0, view.pages.count - 1));
     else if (view.content) scrollWithWheel(view, step, view.content.length - 1);
     return false;
   }
@@ -1405,6 +1467,7 @@ function click(mouse, frame) {
         view.content = visiblePatch(view.patch, view.folds);
       } else if (diffHoverRow(x, y) === y) {
         openFile({ path: view.path });
+        if (view.pages) view.jump = line.jump - 1;
         if (view.type === 'editor') {
           view.editing = true;
           alignTree(view.path);
@@ -1587,6 +1650,7 @@ function enterProject(directory) {
   view.path = path;
   root = directory;
   singleFile = false;
+  stopStandalone?.();
   updatePointer(-1, -1);
   alignTree(path);
   startProjectTracking();
@@ -2265,7 +2329,10 @@ function matchBackground(state, index) {
 }
 function finding() { return currentSearch()?.open ? search : undefined; }
 function matchCount(state) { return state.scan.groups[0].length + state.scan.groups[1].length; }
-function matchProgress(state) { return `${matchIndex(state) + 1}/${matchCount(state)}${state.done ? '' : '+'}`; }
+function matchProgress(state) {
+  if (state.view.pages) return state.active ? 'Line ' + (state.active.row + 1) : state.done ? 'No match' : 'Searching…';
+  return `${matchIndex(state) + 1}/${matchCount(state)}${state.done ? '' : '+'}`;
+}
 function matchIndex(state) {
   const [after, before] = state.scan.groups;
   if (state.active === undefined) return -1;
@@ -2299,9 +2366,34 @@ function showMatch(state, index) {
   const width = widthOf(display(state.source.slice(index, index + state.scan.length).split('\n', 1)[0]));
   if (width <= columns) doc.left = scroll(col + width - 1, doc.left, columns);
 }
+function findInPages(state, query, direction, origin) {
+  const request = state.request = {};
+  state.active = undefined;
+  state.done = !query;
+  if (!query) return;
+  const cancelled = () => currentSearch() !== state || state.request !== request;
+  state.timer = setTimeout(async () => {
+    try {
+      const match = await state.view.pages.find(query, origin, direction || 1, cancelled);
+      if (cancelled()) return;
+      if (match) {
+        state.active = match;
+        const col = widthOf(display(match.prefix));
+        const surface = state.view;
+        surface.widest = Math.max(surface.widest, col + widthOf(display(query)));
+        surface.top = scroll(match.row, surface.top, geometry?.body.rows ?? 1);
+        surface.left = Math.max(0, col - 6);
+        surface.jump = undefined;
+        focus = 'main';
+      }
+    } catch (error) { if (!cancelled()) message = error.message; }
+    if (!cancelled()) { state.done = true; app.redraw(); }
+  }, direction ? 0 : 80);
+}
 function runSearch(state, query, direction = 0) {
   clearTimeout(state.timer);
   state.query = query;
+  if (state.view.pages) return findInPages(state, query, direction, { row: state.saved.top, col: 0 });
   state.origin = direction > 0 && state.doc ? Math.min(state.source.length, state.cursor + 1) : state.cursor;
   state.scan = literalSearch(state.source, query, state.origin);
   state.done = !query;
@@ -2350,7 +2442,7 @@ function startSearch(query = '', open = true, direction = 0, origin) {
   if (doc) {
     Object.assign(saved, { cursor: doc.cursor, anchor: doc.anchor });
     source = doc.value;
-  } else {
+  } else if (!view.pages) {
     content = view.content;
     if (view.searchIndex?.content !== content) {
       const offsets = [];
@@ -2390,6 +2482,11 @@ function stepSearch(direction) {
   const state = currentSearch();
   stopWheel();
   if (!state || state.query !== lastQuery) { startSearch(lastQuery, false, direction); return; }
+  if (state.view.pages) {
+    if (!state.done) return;
+    const origin = state.active ? { row: state.active.row, col: state.active.col + Number(direction > 0) } : { row: view.top, col: 0 };
+    return findInPages(state, lastQuery, direction, origin);
+  }
   const [after, before] = state.scan.groups;
   const groups = [before, after];
   let next;
@@ -2429,6 +2526,19 @@ function searchKey(key) {
   return true;
 }
 function copyEditorText(frame) {
+  if (view.pages && !columnsView) {
+    const target = view;
+    const [a, b] = view.range ? orderedRange(view.range) : [{ row: view.top, col: 0 }];
+    if (!b || a.row === b.row && a.col === b.col) {
+      const line = target.pages.line(a.row);
+      if (line !== undefined) frame.copy(line + '\n');
+    } else {
+      target.pages.copy(a, b).then(value => {
+        if (view === target) frame.copy(value);
+      }).catch(error => { if (view === target) { message = error.message; app.redraw(); } });
+    }
+    return;
+  }
   if (!columnsView && view.type === 'editor') edit(view.doc, { base: 'c', ctrl: true }, frame.copy, clipboard);
 }
 function editorClipboardCommand(base, frame) {
@@ -2455,14 +2565,15 @@ function prefixItems(projectVisible = Boolean(geometry?.projectPane.columns)) {
     items.push(['S', 'Save', 's', () => save(view.doc)]);
     if (view.doc.undo.length) items.push(['Z', 'Undo', 'z', frame => applyEditorKey({ name: 'char', base: 'z', ctrl: true }, frame)]);
   }
+  if (view.pages) items.push(['C', 'Copy', 'c', frame => editorClipboardCommand('c', frame)]);
   if (view.type === 'editor') items.push(['C', 'Copy', 'c', frame => editorClipboardCommand('c', frame)],
     ['X', 'Cut', 'x', frame => editorClipboardCommand('x', frame)]);
   if (view.type === 'editor' && view.doc.redo.length) items.push(['R', 'Redo', 'r', () => { redo(view.doc); reveal(view.doc); }]);
   if (selectedProjectEntry(projectVisible)) items.push(['D', 'Delete', 'd', deleteSelected, Boolean(deleteArmed)]);
   if (!columnsView && focus === 'tree' && projectVisible && files[treeIndex]) items.push(['Enter', 'Rename', '', startRename]);
   if (nextUnread()) items.push(['U', 'Next unread', 'u', openNextChange]);
-  if (view.type === 'editor') items.push(['G', 'Go to line', 'g', () => { prompt = { value: '' }; if (prefixMode) togglePrefix(); }]);
-  if (!columnsView && (view.type === 'editor' || view.type === 'diff' && view.patch)) {
+  if (view.type === 'editor' || view.pages) items.push(['G', 'Go to line', 'g', () => { prompt = { value: '' }; if (prefixMode) togglePrefix(); }]);
+  if (!columnsView && (view.type === 'editor' || view.pages || view.type === 'diff' && view.patch)) {
     items.push(['/', 'Find', '/', openFind]);
     if (lastQuery) {
       items.push(['N', 'Next match', 'n', () => stepSearch(1)]);
@@ -2478,6 +2589,7 @@ function runPrefixCommand(command, key, frame) {
 }
 function jumpToPrompt() {
   const line = Number(prompt?.value);
+  if (line && view.pages) { view.jump = line - 1; return; }
   if (!line || view.type !== 'editor') return;
   view.editing = true;
   const row = gotoLine(view.doc, line);
@@ -2639,6 +2751,13 @@ function keys(key, frame) {
     doc.left = clamp((doc.left ?? 0) + (name === 'left' ? -4 : 4), 0, geometry?.maxLeft ?? 0);
     return true;
   }
+  if (view.pages && focus === 'main' && !columnsView) {
+    const step = geometry?.body.rows ?? 1;
+    const delta = { up: -1, down: 1, pageup: -step, pagedown: step }[name];
+    if (delta) { view.jump = undefined; view.top = clamp(view.top + delta, 0, Math.max(0, view.pages.count - 1)); return true; }
+    if (name === 'home' || name === 'end') { view.jump = name === 'home' ? 0 : Infinity; return true; }
+    if (name === 'left' || name === 'right') { view.left = clamp(view.left + (name === 'left' ? -4 : 4), 0, geometry?.maxLeft ?? 0); return true; }
+  }
   if (!columnsView && !ctrl && !key.alt && (name === 'up' || name === 'down')) return browseFiles(name === 'up' ? -1 : 1);
   if (focus === 'tree' && name === 'right') { openFile(files[treeIndex]); return true; }
   if (focus === 'main' && view.content) {
@@ -2760,6 +2879,7 @@ if (process.stdin.isTTY) {
         app.frame.pointer.x = app.frame.pointer.y = -1;
         if (rootPinned || geometry?.rootHover || geometry?.viewerHover || geometry?.columnsHover || geometry?.projectCrumbsActive) { rootPinned = rootHoverSuppressed = false; app.redraw(); }
         if (dividerDrag) { cancelDividerDrag(); app.redraw(); }
+        if (view.pages) view.selecting = false;
         setTextPointer(false);
         setCtrlHeld(false);
       }
@@ -2789,4 +2909,39 @@ function startProjectTracking() {
   }
   void refresh();
 }
+// Watch the directory so atomic replacements are visible. Never scan siblings in standalone mode.
+function trackStandalone() {
+  const path = basename(target);
+  let stamp = stampAt(target), timer, watcher;
+  function update() {
+    if (!singleFile) return;
+    try {
+      const next = stampAt(target);
+      if (next === stamp) return;
+      stamp = next;
+      const previous = view;
+      if (view.doc && (dirty(view.doc) || view.doc.undo.length || view.doc.redo.length || Number(next.split(':')[3]) <= editLimit)) {
+        view.doc = syncDocument(view.doc);
+        docs.set(path, view.doc);
+        view.mtime = mtimeOf(next);
+      } else {
+        openFile({ path });
+        if (view.pages) view.jump = previous.top ?? previous.doc?.top ?? 0;
+        if (view.doc) view.editing = true;
+      }
+      app.redraw();
+    } catch { /* Retry on the next filesystem notification or poll. */ }
+  }
+  try {
+    watcher = watch(dirname(target), { persistent: false }, (_, file) => {
+      if (file && file !== path) return;
+      clearTimeout(timer);
+      timer = setTimeout(update, 60);
+    });
+    watcher.on('error', () => watcher.close());
+  } catch { /* Poll if the directory cannot be watched. */ }
+  const poll = setInterval(update, 4000).unref();
+  return () => { watcher?.close(); clearInterval(poll); clearTimeout(timer); };
+}
+const stopStandalone = singleFile ? trackStandalone() : undefined;
 if (!singleFile) startProjectTracking();

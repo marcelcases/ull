@@ -269,6 +269,50 @@ test('literal search starts at the cursor, wraps, and preserves offsets across b
   assert.equal(lowerBound([4, 8, 12], 9), 2);
 });
 
+import { pagedText } from './pages.mjs';
+import { statSync } from 'node:fs';
+
+function pagesFor(path, redraw = () => {}) {
+  const s = statSync(path);
+  return pagedText(path, `${s.ino}:${s.mtimeMs}:${s.ctimeMs}:${s.size}`, () => true, redraw);
+}
+
+test('large text indexes CRLF, UTF-8 and a final line without a newline', async t => {
+  const path = join(fixture(t), 'large.txt');
+  writeFileSync(path, '\uFEFFfirst\r\n' + 'café,界\r\n'.repeat(100000) + 'last');
+  const ready = Promise.withResolvers();
+  const pages = pagesFor(path, () => { if (pages.done && pages.line(100001)) ready.resolve(); });
+  await pages.ready;
+  assert.equal(pages.count, 100002);
+  assert.equal(pages.line(0), 'first');
+  assert.equal(pages.line(1), 'café,界');
+  await ready.promise;
+  assert.equal(pages.line(100001), 'last');
+});
+
+test('large self-extracting scripts stop before their binary payload', async t => {
+  const path = join(fixture(t), 'installer.sh');
+  writeFileSync(path, Buffer.concat([Buffer.from('#!/bin/sh\nexit 0\n@@END_HEADER@@\n\x7fELF'), Buffer.alloc(1024 * 1024)]));
+  const pages = pagesFor(path);
+  await pages.ready;
+  assert.equal(pages.binary, true);
+  assert.equal(pages.count, 3);
+  assert.equal(pages.line(2), '@@END_HEADER@@');
+  writeFileSync(path, Buffer.alloc(1024 * 1024));
+  const binary = pagesFor(path);
+  await binary.ready;
+  assert.match(binary.error, /UTF-8/);
+});
+
+test('long records keep complete UTF-8 code points across page boundaries', async t => {
+  const path = join(fixture(t), 'long.txt');
+  const value = 'a'.repeat(65535) + '界end';
+  writeFileSync(path, value);
+  const pages = pagesFor(path);
+  await pages.ready;
+  assert.equal(pages.line(0) + pages.line(1), value);
+});
+
 function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(), 'ull-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
