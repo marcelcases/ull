@@ -370,7 +370,7 @@ function browseFiles(direction, source = fromChanges() ? 'git' : view.path ? 'tr
   for (let i = (active < 0 && direction < 0 ? rows.length : active) + direction; i >= 0 && i < rows.length; i += direction) {
     const row = rows[i];
     if (row.folder || inGit && !visibleChange(row)) continue;
-    if (inGit) { focus = 'git'; openChange(row, !isGit); }
+    if (inGit) { focus = 'git'; openChange(row, true); }
     else { treeIndex = i; focus = 'tree'; openFile(row); }
     return true;
   }
@@ -760,7 +760,6 @@ function draw(frame) {
   const zoomButton = box(right - 5, top, 4, 1);
   const canZoom = !singleFile && !columnsView;
   const controlsEnd = canZoom ? zoomButton.x - 1 : right - 1;
-  const badgeX = controlsEnd - widthOf(badge);
   const mainHeader = C.header;
   paint(frame, box(mainX, top, mainPane.columns, 1), { bg: mainHeader });
   if (canZoom) {
@@ -769,8 +768,14 @@ function draw(frame) {
     if (frame.graphics) drawZoomIcon(frame, zoomButton.x + 1, top, zoomed, zoomBg, zoomFg);
     geometry.zoomButton = zoomButton;
   }
+  const next = !columnsView && nextUnread();
+  const nextWidth = mainPane.columns < 55 ? 6 : 8;
+  const nextButton = !columnsView && fromChanges() && next && controlsEnd - mainX >= 17
+    ? box(controlsEnd - nextWidth, top, nextWidth, 1) : undefined;
+  if (nextButton) { chip(nextButton, 'Next'); geometry.nextButton = nextButton; }
+  const badgeX = (nextButton ? nextButton.x - 1 : controlsEnd) - widthOf(badge);
   const showBadge = badge && badgeX > mainX + 6;
-  let titleEnd = showBadge ? badgeX - 1 : controlsEnd;
+  let titleEnd = showBadge ? badgeX - 1 : nextButton ? nextButton.x - 1 : controlsEnd;
   let ageNext;
   const age = !columnsView && view.type !== 'diff-cleared' && lastEdited(view.mtime);
   function placeAge(end, minX) {
@@ -782,16 +787,8 @@ function draw(frame) {
     ageNext = age.next;
     return x;
   }
-  const next = !columnsView && nextUnread();
-  if (!columnsView && fromChanges() && titleEnd - mainX >= 15) {
-    let infoEnd = titleEnd;
-    if (next && infoEnd - mainX >= 17) {
-      const nextWidth = mainPane.columns < 55 ? 6 : 8;
-      const button = box(infoEnd - nextWidth, top, nextWidth, 1);
-      chip(button, 'Next');
-      geometry.nextButton = button;
-      infoEnd = button.x;
-    }
+  if (!columnsView && fromChanges() && controlsEnd - mainX >= 15) {
+    const infoEnd = showBadge ? badgeX : nextButton ? nextButton.x : controlsEnd;
     const parts = view.gitParts ?? [];
     const state = isGit ? truncate(view.type === 'diff' ? gitStatusLabel(parts) : 'No change', Math.max(0, infoEnd - mainX - 8)) : '';
     const gap = 3;
@@ -1097,9 +1094,10 @@ function draw(frame) {
     }
     if (geometry.viewerHover && !geometry.viewerCrumbsActive) {
       const room = titleClip.columns - 3;
-      const path = viewerCopyPath(name);
+      const path = viewerDisplayPath(name);
+      const copy = join(root, name);
       const value = fitPath(display(path), title, room, path === title ? '' : singleFile ? '/…/' : '…/');
-      const copied = copiedPath === path;
+      const copied = copiedPath === copy;
       const tip = box(mainX, top, Math.min(titleClip.columns, Math.max(copied ? 9 : 0, widthOf(value) + 3)), 1);
       geometry.viewerTooltip = tip;
       pathTip(tip, copied ? 'Copied' : value, mainHeader);
@@ -1283,7 +1281,7 @@ function overProjectTitle(x, y) { return insideRect(geometry?.projectTitle, x, y
 function overViewerTitle(x, y) {
   return !conflict && !dividerDrag && geometry?.viewerTitle?.columns > 3 && insideRect(geometry.viewerTitle, x, y);
 }
-function viewerCopyPath(path) {
+function viewerDisplayPath(path) {
   if (singleFile || columnsView) return join(root, path);
   return projectBase && inProjectScope({ path }) ? path.slice(projectBase.length + 1) : path;
 }
@@ -1386,11 +1384,11 @@ function click(mouse, frame) {
       return true;
     }
     if (overViewerTitle(x, y) && (inside(geometry.viewerTooltip) || inside(geometry.viewerName))) {
-      const path = viewerCopyPath(view.path);
+      const path = join(root, view.path);
       if (!columnsView && !singleFile && inProjectScope(view)) {
         stopWheel();
         treeScrolled = false;
-        if (!showHidden && path.split('/').some(part => part.startsWith('.'))) toggleHidden();
+        if (!showHidden && viewerDisplayPath(view.path).split('/').some(part => part.startsWith('.'))) toggleHidden();
         alignTree(view.path);
       }
       copyPath(frame, path);
