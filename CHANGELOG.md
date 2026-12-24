@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.2
+
+- Mark unread changes as read when navigating with arrow keys.
+- Keep the Next button fixed beside read-only badges.
+- Copy absolute file paths from the viewer title.
+
 ## v0.4.1
 
 - Update Vercel TUI to 0.5.3 for faster redraws and robust Unicode rendering.
