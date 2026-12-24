@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.4.1
+
+- Update Vercel TUI to 0.5.3 for faster redraws and robust Unicode rendering.
+
 ## v0.4.0
 
 - Browse large text files read-only with background indexing, Find, Go to line, and selection copying.
