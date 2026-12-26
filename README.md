@@ -31,7 +31,7 @@ macOS Apple Silicon and glibc-based Linux (x86-64 or ARM64). No `sudo`, Node.js,
 
 Use `ull --version` (`-v`) to check the installed version, `ull --update` (`-u`) to update, or `ull remove` (`-r`) to remove ull. Update and removal do not touch source checkouts.
 
-Press `Ctrl+B` for shortcuts. Use the columns button in Project or `Ctrl+B`, then `P` to toggle column browsing. Select a file to preview it and press `Space` to open it in the normal layout. Press `Enter` to rename a selected file or folder in Project or Columns. Drag the column dividers to resize. In Git projects, Changes shows the current branch.
+Press `Ctrl+B` for shortcuts. Use the columns button in Project or `Ctrl+B`, then `P` to toggle column browsing. Select a file to preview it and press `Space` to open it in the normal layout. Press `Enter` to rename a selected file or folder in Project or Columns. Drag the column dividers to resize. In Git projects, Changes shows the current branch and ignored files created or modified since opening ull, even when hidden files are not shown in Project. Internal exclusions such as `node_modules` still apply.
 
 In the editor, `Ctrl+C` copies and `Ctrl+X` cuts the selection or current line. Prefix also offers `C Copy` and `X Cut`. Paste with your terminal's shortcut (`Cmd+V` on macOS, often `Ctrl+Shift+V` on Linux). With no selection, a whole line copied or cut in the current session pastes above the cursor line. `Ctrl+Shift+K` deletes the current line without copying it. Hold `Alt` or `Option` while dragging to select a rectangle. Press `Ctrl+D` to quit.
 

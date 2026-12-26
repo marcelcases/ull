@@ -7,6 +7,11 @@ export function groupChanges(rows) {
   return [...groups.values()];
 }
 
+export function mergeChanges(gitGroups, ignoredGroups) {
+  const tracked = new Set(gitGroups.map(group => group.path));
+  return [...gitGroups, ...ignoredGroups.filter(group => !tracked.has(group.path))];
+}
+
 export function sortChanges(groups, timestamps) {
   return groups.sort((a, b) => (timestamps.get(b.path)?.time ?? 0) - (timestamps.get(a.path)?.time ?? 0) || a.path.localeCompare(b.path));
 }

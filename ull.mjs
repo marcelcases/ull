@@ -3,13 +3,13 @@ import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { watch, statSync, readFileSync, lstatSync, linkSync, unlinkSync, mkdirSync, renameSync, rmdirSync, openSync, closeSync, rmSync } from 'node:fs';
 import { runApp, paint, text, truncate, widthOf, clusterAt, clusterEnd, createKeyReader } from 'tui';
-import { tree, scanProject, git, diff, parseStatus, gitStatusLabel, gitStatusColors, projectPathLabel } from './project.mjs';
+import { tree, scanProject, git, ignoredPaths, diff, parseStatus, gitStatusLabel, gitStatusColors, projectPathLabel } from './project.mjs';
 import { pagedText } from './pages.mjs';
 import { drawReaderLine, readerMouse, orderedRange } from './ui/reader.mjs';
 import { clean, display, editLimit, readDocument, syncDocument, saveDocument, SaveConflict, layout, indexAt, seekCell, edit, redo, selectWord, selectLine, gotoLine, moveSelection, rectangleRange } from './editor.mjs';
 import { cellPixels } from './graphics.mjs';
 import { drawScroll, drawCorners, drawPill, drawZoomIcon, drawColumnsIcon, drawFourWayIcon, drawFilterIcon, drawFolderChevron, probeGraphics } from './corners.mjs';
-import { groupChanges, sortChanges, parsePatch, visiblePatch, createInbox, createLocalChanges } from './review.mjs';
+import { groupChanges, mergeChanges, sortChanges, parsePatch, visiblePatch, createInbox, createLocalChanges } from './review.mjs';
 import { lastEdited } from './time.mjs';
 import { resizeGuide } from './resize-guide.mjs';
 import { literalSearch, lowerBound } from './search.mjs';
@@ -67,11 +67,12 @@ const projectRoot = () => join(root, projectBase);
 const inProjectScope = entry => !projectBase || entry.path.startsWith(projectBase + '/');
 const expanded = new Set(), watches = new Map(), stamps = new Map(), pulse = new Map(), docs = new Map(), positions = new Map();
 let changeTimes = new Map(), internalGitMoves = [];
-const inbox = createInbox(), localChanges = createLocalChanges(mark), localPaths = new Set();
-let localBaseline = false, pendingFullScan = false;
+const inbox = createInbox(), localChanges = createLocalChanges(path => { if (!isGit) mark(path); }), localPaths = new Set();
+let localBaseline = false, pendingFullScan = false, lastGitFullScan = 0;
+const gitFullScanInterval = 30_000;
 const changeList = () => (isGit ? changes : localChanges.list()).filter(inProjectScope);
 const groupKey = group => JSON.stringify(group.parts);
-let files = [], changes = [], focus = 'tree', view = { type: 'empty' }, zoomed = false;
+let files = [], changes = [], gitChanges = [], focus = 'tree', view = { type: 'empty' }, zoomed = false;
 let treeIndex = 0, treeTop = 0, gitTop = 0, treeScrolled = false, gitScrolled = false;
 const treeWheel = { get top() { return treeTop; }, set top(value) { treeTop = value; treeScrolled = true; } };
 const gitWheel = { get top() { return gitTop; }, set top(value) { gitTop = value; gitScrolled = true; } };
@@ -125,7 +126,7 @@ function schedulePulseExpiry() {
   }, Math.max(1, earliest - Date.now())) : undefined;
 }
 function scheduleRefresh(path = '') {
-  if (!isGit) localPaths.add(path);
+  if (path !== null) localPaths.add(path);
   activity = Date.now();
   debounce ??= setTimeout(() => { debounce = undefined; void refresh(); }, 45);
 }
@@ -150,14 +151,6 @@ function scanTree() {
   treeIndex = index >= 0 ? index : clamp(treeIndex, 0, files.length - 1);
   watchFolders();
 }
-function watchBackground() {
-  // Avoid a recursive OS watch: it would walk node_modules and every ignored build tree.
-  const shallow = tree(root, new Set(files.filter(f => f.folder && f.depth === 0).slice(0, 64).map(f => f.path)), projectBase);
-  watched.clear();
-  for (const f of shallow) if (f.folder && f.depth === 0 && watched.size < 128) watched.add(f.path);
-  for (const f of shallow) if (f.folder && watched.size < 128) watched.add(f.path);
-  watchFolders();
-}
 function gitVersion() {
   if (!gitDir) return { label: '', version: '' };
   const head = join(gitDir, 'HEAD');
@@ -171,7 +164,7 @@ function watchGit(path) {
   gitDir = path;
   try {
     gitWatch = watch(path, { persistent: false }, (_event, file) => {
-      if (!file || /^(index|HEAD|packed-refs|refs)$/.test(file)) scheduleRefresh();
+      if (!file || /^(index|HEAD|packed-refs|refs)$/.test(file)) scheduleRefresh(null);
     });
     gitWatch.on('error', () => gitWatch.close());
   } catch { /* The fallback scan remains active. */ }
@@ -207,7 +200,7 @@ async function refresh(full = false) {
   try {
     if (!first) scanTree();
     const nextTree = files.map(f => f.path + (f.folder ? '/' : '')).join('\0');
-    if (treeVersion !== nextTree) { redraw = true; treeVersion = nextTree; if (isGit) watchBackground(); }
+    if (treeVersion !== nextTree) { redraw = true; treeVersion = nextTree; }
     const next = new Map(), quietPaths = new Set();
     internalGitMoves = internalGitMoves.filter(move => Date.now() <= move.expires);
     const track = path => {
@@ -224,12 +217,23 @@ async function refresh(full = false) {
     };
     if (isGit) {
       for (const file of files) if (!file.folder) track(file.path);
+      const fullScan = full || !localBaseline || Date.now() - lastGitFullScan >= gitFullScanInterval;
+      redraw = await scanLocalChanges(fullScan) || redraw;
+      if (fullScan) lastGitFullScan = Date.now();
+      const candidates = localChanges.list();
+      const ignored = candidates.length ? await ignoredPaths(root, candidates.map(entry => entry.path)) : new Set();
       const status = await git(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all']);
       let orderChanged = rawStatus !== status;
       if (orderChanged) {
-        changes = groupChanges(parseStatus(status));
+        gitChanges = groupChanges(parseStatus(status));
         rawStatus = status;
       }
+      const ignoredGroups = candidates.filter(entry => ignored.has(entry.path))
+        .map(entry => ({ path: entry.path, parts: [{ path: entry.path, code: 'I', kind: 'ignored' }] }));
+      const combined = mergeChanges(gitChanges, ignoredGroups);
+      const known = new Map(changes.map(group => [group.path, group.parts[0].kind]));
+      if (combined.length !== changes.length || combined.some(group => known.get(group.path) !== group.parts[0].kind)) orderChanged = true;
+      changes = combined;
       const times = new Map();
       for (const { path } of changes) {
         track(path);
@@ -244,9 +248,9 @@ async function refresh(full = false) {
         }
       }
       changeTimes = times;
+      sortChanges(changes, changeTimes);
       if (orderChanged) {
         inbox.update(changes, next, quietPaths);
-        sortChanges(changes, changeTimes);
         redraw = true;
       }
       const { label, version: nextIndex } = gitVersion();
@@ -302,18 +306,18 @@ async function refresh(full = false) {
   }
 }
 function patchToken(group, index, stamp) {
-  return JSON.stringify([groupKey(group), group.parts.some(row => row.kind !== 'new') ? index : '', stamp ?? '']);
+  return JSON.stringify([groupKey(group), group.parts.some(row => row.kind !== 'new' && row.kind !== 'ignored') ? index : '', stamp ?? '']);
 }
 async function readPatch(group, signal) {
   const stagedOnly = group.parts.length === 1 && group.parts[0].kind === 'staged';
   return Promise.all(group.parts.map(async row => {
-    if (row.kind === 'new') {
+    if (row.kind === 'new' || row.kind === 'ignored') {
       const path = join(root, row.path);
       try {
         const doc = readDocument(path);
         return { kind: 'new', raw: doc.value.replace(/\n$/, ''), added: true };
       }
-      catch { return { kind: 'new', raw: 'Untracked binary or large file — open it from Project.' }; }
+      catch { return { kind: 'new', raw: row.kind === 'ignored' ? 'Ignored binary or large file — open it from Project.' : 'Untracked binary or large file — open it from Project.' }; }
     }
     return { kind: row.kind, raw: await diff(root, row, signal), jump: stagedOnly || row.kind === 'worktree' || row.kind === 'conflict' };
   }));
@@ -1577,7 +1581,7 @@ function save(doc, approved) {
     if (dirty(doc)) {
       saveDocument(doc, approved);
       if (singleFile) view.mtime = mtimeOf(stampAt(doc.path));
-      else if (!isGit) localPaths.add(view.path);
+      else localPaths.add(view.path);
     }
     conflict = undefined;
     message = `Saved ${basename(doc.path)}`;
@@ -2000,7 +2004,8 @@ function remapEntry(entry, path) {
   if (isGit) {
     const at = Date.now();
     internalGitMoves.push({ entry, path, stamp, at, expires: at + 2000 });
-  } else localChanges.relocate(entry.path, path, entry.folder, stamp);
+  }
+  localChanges.relocate(entry.path, path, entry.folder, stamp);
   const moved = name => withinEntry(entry, name) ? path + name.slice(entry.path.length) : name;
   for (const [name, doc] of [...docs]) if (moved(name) !== name) {
     docs.delete(name);

@@ -7,8 +7,8 @@ import { dirname, join } from 'node:path';
 import { createKeyReader, createTestApp, text } from 'tui';
 import { drawCorners, drawFilterIcon } from './corners.mjs';
 import { edit, indexAt, readDocument, syncDocument, saveDocument, SaveConflict, redo, reindent, selectWord, selectLine, gotoLine, moveSelection, nextWord, previousWord } from './editor.mjs';
-import { projectPathLabel, scanProject, git, diff, parseStatus, gitStatusLabel, tree } from './project.mjs';
-import { groupChanges, sortChanges, parsePatch, visiblePatch, createInbox, createLocalChanges } from './review.mjs';
+import { projectPathLabel, scanProject, git, ignoredPaths, diff, parseStatus, gitStatusLabel, tree } from './project.mjs';
+import { groupChanges, mergeChanges, sortChanges, parsePatch, visiblePatch, createInbox, createLocalChanges } from './review.mjs';
 import { lastEdited } from './time.mjs';
 import { resizeGuide } from './resize-guide.mjs';
 import { literalSearch, lowerBound } from './search.mjs';
@@ -612,6 +612,119 @@ test('non-Git projects list nested changes and remove deleted files', async t =>
   assert.equal(local.acknowledge(created), true);
   rmSync(join(root, 'closed'), { recursive: true });
   local.update(await scanProject(root, 'closed'), 'closed');
+  assert.deepEqual(local.list(), []);
+});
+
+test('Git ignored tracking surfaces nested and hidden session changes only', async t => {
+  const root = fixture(t), local = createLocalChanges();
+  await git(root, ['init', '-q']);
+  writeFileSync(join(root, '.gitignore'), 'dist/\n*.log\n.env\ntracked.log\n');
+  mkdirSync(join(root, 'dist/nested'), { recursive: true });
+  writeFileSync(join(root, 'dist/nested/old.txt'), 'old');
+  writeFileSync(join(root, '.env'), 'old');
+  writeFileSync(join(root, 'tracked.log'), 'tracked');
+  await git(root, ['add', '-f', 'tracked.log']);
+  local.update(await scanProject(root));
+  assert.deepEqual(local.list(), []);
+
+  writeFileSync(join(root, 'dist/nested/old.txt'), 'updated');
+  writeFileSync(join(root, 'dist/nested/new.txt'), 'new');
+  writeFileSync(join(root, '.env'), 'updated');
+  writeFileSync(join(root, 'notes.txt'), 'new');
+  writeFileSync(join(root, 'tracked.log'), 'changed');
+  local.update(await scanProject(root));
+  const session = local.list().map(entry => entry.path).sort();
+  assert.deepEqual(session, ['.env', 'dist/nested/new.txt', 'dist/nested/old.txt', 'notes.txt', 'tracked.log']);
+  await git(root, ['update-index', '--add', '--cacheinfo', '160000,1111111111111111111111111111111111111111,submodule']);
+  const ignored = await ignoredPaths(root, [...session, 'submodule/notes.txt']);
+  assert.deepEqual([...ignored].sort(), ['.env', 'dist/nested/new.txt', 'dist/nested/old.txt']);
+
+  const gitGroups = groupChanges(parseStatus('?? notes.txt\0 M tracked.log\0'));
+  const ignoredGroups = [...ignored].map(path => ({ path, parts: [{ path, code: 'I', kind: 'ignored' }] }));
+  const merged = mergeChanges(gitGroups, ignoredGroups);
+  assert.deepEqual(merged.map(group => `${group.parts[0].code} ${group.path}`).sort(),
+    ['I .env', 'I dist/nested/new.txt', 'I dist/nested/old.txt', 'U notes.txt', 'M tracked.log'].sort());
+  const duplicate = mergeChanges(groupChanges(parseStatus('?? .env\0')), ignoredGroups);
+  assert.deepEqual(duplicate.filter(group => group.path === '.env').map(group => group.parts[0].code), ['U']);
+
+  rmSync(join(root, 'dist/nested'), { recursive: true });
+  local.update(await scanProject(root));
+  const remaining = local.list().map(entry => entry.path).sort();
+  assert.deepEqual(remaining, ['.env', 'notes.txt', 'tracked.log']);
+  assert.deepEqual([...(await ignoredPaths(root, remaining))].sort(), ['.env']);
+});
+
+test('Git ignored tracking retains scoped incremental changes and drops deleted ones', async t => {
+  const root = fixture(t), local = createLocalChanges();
+  await git(root, ['init', '-q']);
+  writeFileSync(join(root, '.gitignore'), 'dist/\n.env\n*.log\n');
+  mkdirSync(join(root, 'dist/nested'), { recursive: true });
+  writeFileSync(join(root, 'dist/nested/old.txt'), 'old');
+  writeFileSync(join(root, '.env'), 'old');
+  writeFileSync(join(root, 'build.log'), 'old');
+  local.update(await scanProject(root));
+  assert.deepEqual(local.list(), []);
+
+  writeFileSync(join(root, 'dist/nested/old.txt'), 'updated');
+  local.update(await scanProject(root, 'dist/nested/old.txt'), 'dist/nested/old.txt');
+  writeFileSync(join(root, '.env'), 'updated');
+  local.update(await scanProject(root, '.env'), '.env');
+  writeFileSync(join(root, 'dist/nested/new.txt'), 'new');
+  local.update(await scanProject(root, 'dist/nested'), 'dist/nested');
+  writeFileSync(join(root, 'build.log'), 'changed');
+  local.update(await scanProject(root, 'build.log'), 'build.log');
+  const session = local.list().map(entry => entry.path).sort();
+  assert.deepEqual(session, ['.env', 'build.log', 'dist/nested/new.txt', 'dist/nested/old.txt']);
+  assert.deepEqual([...(await ignoredPaths(root, session))].sort(), session);
+
+  rmSync(join(root, 'dist/nested/old.txt'));
+  assert.equal(local.update(await scanProject(root, 'dist/nested/old.txt'), 'dist/nested/old.txt'), true);
+  const remaining = local.list().map(entry => entry.path).sort();
+  assert.deepEqual(remaining, ['.env', 'build.log', 'dist/nested/new.txt']);
+  assert.deepEqual([...(await ignoredPaths(root, remaining))].sort(), remaining);
+  const scoped = await scanProject(root, 'dist/nested');
+  assert.deepEqual([...scoped.files.keys()], ['dist/nested/new.txt']);
+});
+
+test('Git ignored changes stay unread after edits and merge without duplicates', async t => {
+  const root = fixture(t), inbox = createInbox(), stamps = new Map();
+  await git(root, ['init', '-q']);
+  writeFileSync(join(root, '.gitignore'), '*.env\n');
+  writeFileSync(join(root, '.env'), 'one\n');
+  const ignored = [{ path: '.env', parts: [{ path: '.env', code: 'I', kind: 'ignored' }] }];
+  const update = (status, stamp) => {
+    const groups = mergeChanges(groupChanges(parseStatus(status)), ignored);
+    stamps.set('.env', stamp);
+    inbox.update(groups, stamps);
+    return groups;
+  };
+  let groups = update('', 's1');
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].parts[0].kind, 'ignored');
+  assert.equal(inbox.isUnread('.env'), false);
+  groups = update('', 's2');
+  assert.equal(groups.length, 1);
+  assert.equal(inbox.isUnread('.env'), true);
+  assert.equal(inbox.acknowledge(groups[0], 's2'), true);
+  assert.equal(inbox.isUnread('.env'), false);
+  groups = update('', 's3');
+  assert.equal(inbox.isUnread('.env'), true);
+  assert.equal(inbox.acknowledge(groups[0], 's3'), true);
+  groups = update('?? .env\0', 's4');
+  assert.deepEqual(groups.map(group => `${group.parts[0].code} ${group.path}`), ['U .env']);
+  assert.equal(inbox.isUnread('.env'), true);
+  assert.equal(await diff(root, { path: '.env', kind: 'ignored' }), 'Ignored file — open it from the project tree to edit.');
+});
+
+test('Git ignored tracking does not treat internal moves as session changes', async t => {
+  const root = fixture(t), local = createLocalChanges();
+  mkdirSync(join(root, 'old'));
+  writeFileSync(join(root, 'old/keep.log'), 'keep');
+  local.update(await scanProject(root));
+  renameSync(join(root, 'old'), join(root, 'new'));
+  const scan = await scanProject(root);
+  local.relocate('old', 'new', true, scan.files.get('new/keep.log').stamp);
+  assert.equal(local.update(scan), false);
   assert.deepEqual(local.list(), []);
 });
 

@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { lstatSync, readdirSync, statSync } from 'node:fs';
 import { basename, isAbsolute, join, relative, sep } from 'node:path';
@@ -110,6 +110,7 @@ export function parseStatus(output) {
 const gitEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_TRACE')));
 Object.assign(gitEnv, { GIT_TRACE2: '0', GIT_TRACE2_EVENT: '0', GIT_TRACE2_PERF: '0' });
 const gitBase = ['--no-optional-locks', '--literal-pathspecs', '-c', 'core.fsmonitor=false'];
+const gitInputBase = ['--no-optional-locks', '-c', 'core.fsmonitor=false'];
 const readOptions = new Map();
 function noFilterCommands(root) {
   if (!readOptions.has(root)) {
@@ -131,7 +132,50 @@ export async function git(root, args, signal) {
   return (await exec('git', [...gitBase, ...overrides, ...args], { cwd: root, env: gitEnv, maxBuffer: 2 << 20, signal })).stdout;
 }
 
+function gitInput(root, args, input, signal) {
+  return new Promise((resolve, reject) => {
+    const child = spawn('git', [...gitInputBase, ...args], { cwd: root, env: gitEnv, signal });
+    const stdout = [], stderr = [];
+    let size = 0;
+    child.stdout.on('data', chunk => {
+      size += chunk.length;
+      if (size > 2 << 20) { child.kill(); reject(new Error('git output exceeds 2 MiB')); }
+      else stdout.push(chunk);
+    });
+    child.stderr.on('data', chunk => stderr.push(chunk));
+    child.on('error', reject);
+    child.on('close', code => {
+      if (code === 0) { resolve(Buffer.concat(stdout).toString()); return; }
+      const error = new Error(Buffer.concat(stderr).toString().trim() || `git exited with code ${code}`);
+      error.code = code;
+      reject(error);
+    });
+    child.stdin.on('error', () => {});
+    child.stdin.end(input);
+  });
+}
+
+export async function ignoredPaths(root, paths, signal) {
+  const unique = [...new Set(paths)], ignored = new Set();
+  for (let i = 0; i < unique.length; i += 500) {
+    const input = `${unique.slice(i, i + 500).join('\0')}\0`;
+    try {
+      const output = await gitInput(root, ['check-ignore', '--no-index', '-z', '--stdin'], input, signal);
+      for (const path of output.split('\0')) if (path) ignored.add(path);
+    } catch (error) {
+      if (error.code !== 1) throw error;
+    }
+  }
+  // Ignore-rule matching must not fail on paths inside submodules. Filter tracked matches separately.
+  if (ignored.size) {
+    const tracked = await git(root, ['ls-files', '--cached', '--ignored', '--exclude-standard', '-z'], signal);
+    for (const path of tracked.split('\0')) ignored.delete(path);
+  }
+  return ignored;
+}
+
 export async function diff(root, row, signal) {
   if (row.kind === 'new') return 'Untracked file — open it from the project tree to edit.';
+  if (row.kind === 'ignored') return 'Ignored file — open it from the project tree to edit.';
   return (await git(root, ['diff', '--no-ext-diff', '--no-textconv', '--no-color', ...(row.kind === 'staged' ? ['--cached'] : row.kind === 'conflict' ? ['--ours'] : []), '--', ...(row.original ? [row.original] : []), row.path], signal)) || 'No changes in this view.';
 }
