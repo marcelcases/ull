@@ -349,9 +349,17 @@ async function showDiff(group, { keep = false, stamp, read = false } = {}) {
   finally { if (diffJob === job) diffJob = undefined; }
   if (id === openID) app?.redraw();
 }
-const fromChanges = () => view.type === 'diff' || view.type === 'diff-cleared' || Boolean(view.localChange);
+const fromChanges = () => Boolean(view.gitParts || view.localChange);
 function openChange(entry, read = false) {
-  if (isGit) { void showDiff(entry, { read }); return; }
+  if (isGit) {
+    if (entry.parts[0].kind !== 'ignored' || !isImage(entry.path)) { void showDiff(entry, { read }); return; }
+    gitScrolled = false;
+    openFile(entry);
+    view.gitParts = entry.parts;
+    view.reading = read && inbox.isUnread(entry.path);
+    if (read && inbox.acknowledge(entry, view.stamp)) filterReads?.add(entry.path);
+    return;
+  }
   gitScrolled = false;
   openFile(entry);
   view.localChange = entry;
@@ -359,7 +367,7 @@ function openChange(entry, read = false) {
 }
 function nextUnread() {
   if (view.localChange) return localChanges.next(view.path, inProjectScope);
-  if (view.type === 'diff' && view.reading && view.patch) return inbox.next(changeList(), view.path);
+  if (view.reading && (view.patch || view.type === 'image')) return inbox.next(changeList(), view.path);
 }
 function openNextChange() {
   const group = nextUnread();
@@ -794,7 +802,7 @@ function draw(frame) {
   if (!columnsView && fromChanges() && controlsEnd - mainX >= 15) {
     const infoEnd = showBadge ? badgeX : nextButton ? nextButton.x : controlsEnd;
     const parts = view.gitParts ?? [];
-    const state = isGit ? truncate(view.type === 'diff' ? gitStatusLabel(parts) : 'No change', Math.max(0, infoEnd - mainX - 8)) : '';
+    const state = isGit ? truncate(view.type === 'diff-cleared' ? 'No change' : gitStatusLabel(parts), Math.max(0, infoEnd - mainX - 8)) : '';
     const gap = 3;
     const ageX = state ? placeAge(infoEnd - 1, mainX + 4 + widthOf(state) + gap) : undefined;
     const stateX = (ageX === undefined ? infoEnd - 1 : ageX - gap) - widthOf(state);

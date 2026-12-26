@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.4.4
+
+- Fix previews for Git-ignored images opened from Changes.
+
 ## v0.4.3
 
 - Show Git-ignored files created or modified during the session in Changes.
