@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.4.3
+
+- Show Git-ignored files created or modified during the session in Changes.
+
 ## v0.4.2
 
 - Mark unread changes as read when navigating with arrow keys.
