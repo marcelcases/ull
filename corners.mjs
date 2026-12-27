@@ -77,6 +77,18 @@ export function drawZoomIcon(frame, x, y, zoomed, bg, fg) {
   });
 }
 
+export function drawWrapIcon(frame, x, y, wrapped, bg, fg) {
+  sprite(frame, x, y, 2, 'wrap:' + wrapped, bg, fg, (u, v) => {
+    const segment = (x0, y0, x1, y1) => {
+      const dx = x1 - x0, dy = y1 - y0;
+      const t = Math.max(0, Math.min(1, ((u - x0) * dx + (v - y0) * dy) / (dx * dx + dy * dy)));
+      return Math.hypot(u - x0 - t * dx, v - y0 - t * dy) <= 1.05;
+    };
+    return segment(3, 6, 21, 6) || segment(3, 12, 18, 12) ||
+      segment(18, 12, 21, 16) || segment(21, 16, 17, 17) || segment(3, 18, 21, 18);
+  });
+}
+
 export function drawColumnsIcon(frame, x, y, bg, fg) {
   sprite(frame, x, y, 2, 'columns', bg, fg, (u, v) => v >= 5 && v < 19 && u >= 4 && u < 20 && (u - 4) % 6 < 4);
 }

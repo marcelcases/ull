@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.4.5
+
+- Add a Wrap button to the editor and disable horizontal scrolling while active.
+
 ## v0.4.4
 
 - Fix previews for Git-ignored images opened from Changes.

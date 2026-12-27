@@ -6,9 +6,9 @@ import { runApp, paint, text, truncate, widthOf, clusterAt, clusterEnd, createKe
 import { tree, scanProject, git, ignoredPaths, diff, parseStatus, gitStatusLabel, gitStatusColors, projectPathLabel } from './project.mjs';
 import { pagedText } from './pages.mjs';
 import { drawReaderLine, readerMouse, orderedRange } from './ui/reader.mjs';
-import { clean, display, editLimit, readDocument, syncDocument, saveDocument, SaveConflict, layout, indexAt, seekCell, edit, redo, selectWord, selectLine, gotoLine, moveSelection, rectangleRange } from './editor.mjs';
+import { clean, display, editLimit, readDocument, syncDocument, saveDocument, SaveConflict, layout, indexAt, seekCell, edit, redo, selectWord, selectLine, gotoLine, moveSelection, rectangleRange, wrapLayout, wrapPosition, wrapOffset } from './editor.mjs';
 import { cellPixels } from './graphics.mjs';
-import { drawScroll, drawCorners, drawPill, drawZoomIcon, drawColumnsIcon, drawFourWayIcon, drawFilterIcon, drawFolderChevron, probeGraphics } from './corners.mjs';
+import { drawScroll, drawCorners, drawPill, drawZoomIcon, drawWrapIcon, drawColumnsIcon, drawFourWayIcon, drawFilterIcon, drawFolderChevron, probeGraphics } from './corners.mjs';
 import { groupChanges, mergeChanges, sortChanges, parsePatch, visiblePatch, createInbox, createLocalChanges } from './review.mjs';
 import { lastEdited } from './time.mjs';
 import { resizeGuide } from './resize-guide.mjs';
@@ -72,7 +72,7 @@ let localBaseline = false, pendingFullScan = false, lastGitFullScan = 0;
 const gitFullScanInterval = 30_000;
 const changeList = () => (isGit ? changes : localChanges.list()).filter(inProjectScope);
 const groupKey = group => JSON.stringify(group.parts);
-let files = [], changes = [], gitChanges = [], focus = 'tree', view = { type: 'empty' }, zoomed = false;
+let files = [], changes = [], gitChanges = [], focus = 'tree', view = { type: 'empty' }, zoomed = false, wordWrap = false;
 let treeIndex = 0, treeTop = 0, gitTop = 0, treeScrolled = false, gitScrolled = false;
 const treeWheel = { get top() { return treeTop; }, set top(value) { treeTop = value; treeScrolled = true; } };
 const gitWheel = { get top() { return gitTop; }, set top(value) { gitTop = value; gitScrolled = true; } };
@@ -614,6 +614,7 @@ function draw(frame) {
   const find = finding();
   const doc = showViewer && view.type === 'editor' ? view.doc : null;
   const editor = doc && layout(doc);
+  const wrapped = Boolean(wordWrap && doc && !columnsView);
   const gutter = mainX + 8, mapX = right - 2, diffGutter = mainX + 15;
   const rows = Math.max(1, mainPane.rows - 1 - menuRows - Number(Boolean(find || prompt)));
   const editorColumns = n => Math.max(1, (editor.lines.length > n ? mapX : right) - gutter - 1);
@@ -629,9 +630,24 @@ function draw(frame) {
   const diffOverflow = view.content ? Math.max(0, view.widest - codeColumns) : 0;
   const body = box(mainX, top + 1, mainPane.columns, rows);
   const pages = showViewer && view.pages;
-  const columns = editor ? editorColumns(rows) : pages ? Math.max(1, mapX - gutter - 1) : codeColumns;
-  const maxLeft = editor ? Math.max(0, editor.widest - columns) : pages ? Math.max(0, view.widest - columns) : diffOverflow;
-  const surface = doc ?? (view.content || pages ? view : undefined);
+  let columns, maxLeft, wrapData;
+  if (editor) {
+    if (wrapped) {
+      const wide = Math.max(1, right - gutter - 1);
+      const candidate = wrapLayout(doc, wide);
+      const hasMap = candidate.rows.length > rows;
+      columns = hasMap ? Math.max(1, mapX - gutter - 1) : wide;
+      wrapData = hasMap ? wrapLayout(doc, columns) : candidate;
+      maxLeft = 0;
+    } else {
+      columns = editorColumns(rows);
+      maxLeft = Math.max(0, editor.widest - columns);
+    }
+  } else {
+    columns = pages ? Math.max(1, mapX - gutter - 1) : codeColumns;
+    maxLeft = pages ? Math.max(0, view.widest - columns) : diffOverflow;
+  }
+  const surface = wrapped ? scrollTarget(doc) : doc ?? (view.content || pages ? view : undefined);
   if (surface) surface.left = clamp(surface.left ?? 0, 0, maxLeft);
   const activity = scrollActivity(surface);
   geometry = { cell, projectPane, gitPane, mainPane, projectRows, gitRows, body, gutter, maxLeft, menuRows, editorColumns: editor ? columns : undefined };
@@ -771,7 +787,9 @@ function draw(frame) {
   const badge = pages && !pages.error ? (pages.binary ? 'Read-only · Binary data hidden' : 'Read-only') : columnsView ? '' : unsaved ? '● Unsaved · Ctrl+S' : doc?.conflict ? 'Changed on disk' : '';
   const zoomButton = box(right - 5, top, 4, 1);
   const canZoom = !singleFile && !columnsView;
-  const controlsEnd = canZoom ? zoomButton.x - 1 : right - 1;
+  const canWrap = Boolean(doc) && !columnsView;
+  const wrapButton = canWrap ? box(canZoom ? zoomButton.x - 5 : right - 5, top, 4, 1) : undefined;
+  const controlsEnd = wrapButton ? wrapButton.x - 1 : canZoom ? zoomButton.x - 1 : right - 1;
   const mainHeader = C.header;
   paint(frame, box(mainX, top, mainPane.columns, 1), { bg: mainHeader });
   if (canZoom) {
@@ -779,6 +797,12 @@ function draw(frame) {
     chip(zoomButton, frame.graphics ? ' ' : 'Zoom', zoomBg, zoomFg);
     if (frame.graphics) drawZoomIcon(frame, zoomButton.x + 1, top, zoomed, zoomBg, zoomFg);
     geometry.zoomButton = zoomButton;
+  }
+  if (wrapButton) {
+    const [wrapBg, wrapFg] = toggleColors(wordWrap);
+    chip(wrapButton, frame.graphics ? ' ' : 'Wrap', wrapBg, wrapFg);
+    if (frame.graphics) drawWrapIcon(frame, wrapButton.x + 1, top, wordWrap, wrapBg, wrapFg);
+    geometry.wrapButton = wrapButton;
   }
   const next = !columnsView && nextUnread();
   const nextWidth = mainPane.columns < 55 ? 6 : 8;
@@ -829,7 +853,6 @@ function draw(frame) {
   if (doc) {
     const { lines, offsets, row, col } = editor;
     doc.top = clamp(doc.top, 0, lines.length - 1);
-    const map = lines.length > body.rows;
     const available = columns;
     const editing = !columnsView && focus === 'main' && view.editing;
     const colors = highlighted(doc, lines);
@@ -837,59 +860,102 @@ function draw(frame) {
     const searchBg = index => matchBackground(matches, index);
     const selection = [Math.min(doc.cursor, doc.anchor), Math.max(doc.cursor, doc.anchor)];
     const rectangle = !columnsView && doc.rectangle;
-    for (let i = doc.top; i < Math.min(lines.length, doc.top + body.rows); i++) {
-      const y = body.y + i - doc.top;
+    const drawRow = (i, y, lineNumber, startChar, endChar, viewLeft) => {
       const baseBg = i === row && editing ? C.line : C.canvas;
       if (i === row && editing) paint(frame, box(mainX, y, body.columns, 1), { bg: baseBg });
-      label(mainX + 1, y, String(i + 1).padStart(4), C.muted, false, frame.rect, baseBg);
-      let x = 0, offset = offsets[i];
-      const [low, high] = rectangle ? rectangleRange(rectangle, lines[i], i, offset) ?? [0, 0] : selection;
-      if (!lines[i] && i + 1 < lines.length && doc.left === 0 && low <= offset && offset < high) {
-        paint(frame, box(gutter, y, 1, 1), { bg: C.selection });
+      if (lineNumber) label(mainX + 1, y, String(i + 1).padStart(4), C.muted, false, frame.rect, baseBg);
+      const line = lines[i];
+      const [low, high] = rectangle ? rectangleRange(rectangle, line, i, offsets[i]) ?? [0, 0] : selection;
+      if (startChar === endChar) {
+        if (!line && i + 1 < lines.length && viewLeft === 0 && low <= offsets[i] && offsets[i] < high) {
+          paint(frame, box(gutter, y, 1, 1), { bg: C.selection });
+        }
+        return;
       }
-      for (const span of styledLine(doc, lines[i], i, colors)) {
-        if (!/[^\x20-\x7e]/.test(span.value)) {
-          const endX = x + span.value.length;
-          const from = Math.max(0, doc.left - x), to = Math.min(span.value.length, doc.left + available - x);
-          const a = clamp(low - offset, from, to), b = clamp(high - offset, from, to);
+      let x = 0, spanStart = 0;
+      for (const span of styledLine(doc, line, i, colors)) {
+        const spanEnd = spanStart + span.value.length;
+        if (spanEnd <= startChar || spanStart >= endChar) { spanStart = spanEnd; continue; }
+        const fromChar = Math.max(startChar, spanStart) - spanStart;
+        const toChar = Math.min(endChar, spanEnd) - spanStart;
+        const value = span.value.slice(fromChar, toChar);
+        const baseOffset = offsets[i] + spanStart + fromChar;
+        if (!/[^\x20-\x7e]/.test(value)) {
+          const endX = x + value.length;
+          const from = Math.max(0, viewLeft - x), to = Math.min(value.length, viewLeft + available - x);
+          const a = clamp(low - baseOffset, from, to), b = clamp(high - baseOffset, from, to);
           const write = (start, end, bg) => {
-            if (start < end) text(frame, gutter + x + start - doc.left, y, span.value.slice(start, end), { fg: span.fg ?? C.ink, bg });
+            if (start < end) text(frame, gutter + x + start - viewLeft, y, value.slice(start, end), { fg: span.fg ?? C.ink, bg });
           };
           if (from < to && matches && matches.scan.groups.some(group =>
-            group[lowerBound(group, offset + from - matches.scan.length + 1)] < offset + to)) {
+            group[lowerBound(group, baseOffset + from - matches.scan.length + 1)] < baseOffset + to)) {
             let start = from, bg;
             for (let j = from; j < to; j++) {
-              const next = searchBg(offset + j) ?? (a <= j && j < b ? C.selection : baseBg);
+              const next = searchBg(baseOffset + j) ?? (a <= j && j < b ? C.selection : baseBg);
               if (next !== bg) { write(start, j, bg); start = j; bg = next; }
             }
             write(start, to, bg);
           } else if (from < to) { write(from, a, baseBg); write(a, b, C.selection); write(b, to, baseBg); }
           x = endX;
         } else {
-          let [j, skipped] = seekCell(span.value, doc.left - x);
+          let [j, skipped] = seekCell(value, viewLeft - x);
           x += skipped;
-          while (j < span.value.length && x < doc.left + available) {
-            const end = clusterEnd(clusterAt(span.value, j)), cells = display(span.value.slice(j, end));
+          while (j < value.length && x < viewLeft + available) {
+            const end = clusterEnd(clusterAt(value, j)), cells = display(value.slice(j, end));
             const width = widthOf(cells);
-            if (x >= doc.left && x + width <= doc.left + available) {
-              text(frame, gutter + x - doc.left, y, cells, { fg: span.fg ?? C.ink, bg: (matches && searchBg(offset + j)) || (low <= offset + j && offset + j < high ? C.selection : baseBg) });
+            if (x >= viewLeft && x + width <= viewLeft + available) {
+              text(frame, gutter + x - viewLeft, y, cells, { fg: span.fg ?? C.ink, bg: (matches && searchBg(baseOffset + j)) || (low <= baseOffset + j && baseOffset + j < high ? C.selection : baseBg) });
             }
             x += width; j = end;
           }
         }
-        offset += span.value.length;
-        if (x >= doc.left + available) break;
+        spanStart = spanEnd;
+        if (x >= viewLeft + available) break;
+      }
+    };
+    if (wrapped) {
+      const data = wrapData;
+      if (doc.wrapFromLine !== undefined) {
+        doc.wrapTop = data.lineFirst[clamp(doc.wrapFromLine, 0, lines.length - 1)] ?? 0;
+        delete doc.wrapFromLine;
+      }
+      const total = data.rows.length;
+      const top = doc.wrapTop = clamp(doc.wrapTop ?? data.lineFirst[clamp(doc.top, 0, lines.length - 1)] ?? 0, 0, Math.max(0, total - 1));
+      doc.top = clamp(data.rows[top]?.line ?? doc.top, 0, lines.length - 1);
+      const endRow = Math.min(total, top + body.rows);
+      for (let visual = top; visual < endRow; visual++) {
+        const segment = data.rows[visual];
+        drawRow(segment.line, body.y + visual - top, visual === data.lineFirst[segment.line], segment.start, segment.end, 0);
+      }
+      if (total > body.rows) setVerticalScrollbar(surface, total);
+      if (total > body.rows && verticalScrollbarVisible()) {
+        const { start: first, thumb } = geometry.vertical;
+        const last = first + thumb - 1;
+        for (let i = 0; i < body.rows; i++) {
+          drawScroll(frame, mapX, body.y + i, i >= first && i <= last ? scrollThumb : scrollTrack, C.canvas);
+        }
+      }
+      const visual = wrapPosition(doc, columns);
+      if (editing && !prefixMode && visual.row >= top && visual.row < top + body.rows && visual.col <= columns) {
+        frame.cursor = { x: gutter + visual.col, y: body.y + visual.row - top };
+      }
+    } else {
+      const map = lines.length > body.rows;
+      for (let i = doc.top; i < Math.min(lines.length, doc.top + body.rows); i++) {
+        drawRow(i, body.y + i - doc.top, true, 0, lines[i].length, doc.left);
+      }
+      if (map) setVerticalScrollbar(surface, lines.length);
+      if (map && verticalScrollbarVisible()) {
+        const { start: first, thumb } = geometry.vertical;
+        const last = first + thumb - 1;
+        for (let i = 0; i < body.rows; i++) {
+          drawScroll(frame, mapX, body.y + i, i >= first && i <= last ? scrollThumb : scrollTrack, C.canvas);
+        }
+      }
+      if (editing && !prefixMode && row >= doc.top && row < doc.top + body.rows && col >= doc.left && col <= doc.left + available) {
+        frame.cursor = { x: gutter + col - doc.left, y: body.y + row - doc.top };
       }
     }
-    if (map) setVerticalScrollbar(doc, lines.length);
-    if (map && verticalScrollbarVisible()) {
-      const { start: first, thumb } = geometry.vertical;
-      const last = first + thumb - 1;
-      for (let i = 0; i < body.rows; i++) {
-        drawScroll(frame, mapX, body.y + i, i >= first && i <= last ? scrollThumb : scrollTrack, C.canvas);
-      }
-    }
-    if (editing && !prefixMode && row >= doc.top && row < doc.top + body.rows && col >= doc.left && col <= doc.left + available) frame.cursor = { x: gutter + col - doc.left, y: body.y + row - doc.top };
     if (textDrag?.view === view && textDrag.move?.active) drawTextDrop(frame, doc, body, gutter, available);
   } else if (view.content) {
     geometry.diffGutter = diffGutter;
@@ -1171,7 +1237,60 @@ function layoutPrefix(width, height, projectVisible) {
   return rows;
 }
 
+const wrapping = () => Boolean(wordWrap && !columnsView && view.type === 'editor' && view.doc);
+const wrapScrollers = new WeakMap();
+function scrollTarget(doc) {
+  if (!wrapping() || view.doc !== doc) return doc;
+  let surface = wrapScrollers.get(doc);
+  if (!surface) {
+    surface = {
+      doc,
+      get left() { return doc.left ?? 0; },
+      set left(value) { doc.left = value; },
+      get top() { return doc.wrapTop ?? 0; },
+      set top(value) { doc.wrapTop = value; },
+    };
+    wrapScrollers.set(doc, surface);
+  }
+  return surface;
+}
+function editorWrapData(doc = view.doc) {
+  return wrapLayout(doc, Math.max(1, geometry?.editorColumns ?? 1));
+}
+function editorLastRow(doc = view.doc) {
+  return wrapping() && doc === view.doc ? editorWrapData(doc).rows.length - 1 : layout(doc).lines.length - 1;
+}
+function editorHit(doc, body, gutter, x, y) {
+  if (wrapping() && doc === view.doc) {
+    const columns = Math.max(1, geometry?.editorColumns ?? 1);
+    const data = wrapLayout(doc, columns);
+    const visual = clamp((doc.wrapTop ?? 0) + y - body.y, 0, data.rows.length - 1);
+    const segment = data.rows[visual], line = data.lines[segment.line];
+    const value = line.slice(segment.start, segment.end);
+    const index = indexAt(value, Math.max(0, x - gutter));
+    return {
+      offset: data.offsets[segment.line] + segment.start + index,
+      line: segment.line,
+      col: widthOf(display(line.slice(0, segment.start + index))),
+      visual, cell: widthOf(display(value.slice(0, index))),
+    };
+  }
+  const { lines, offsets } = layout(doc);
+  const line = clamp(doc.top + y - body.y, 0, lines.length - 1);
+  const col = Math.max(0, x - gutter + doc.left);
+  return { offset: offsets[line] + indexAt(lines[line], col), line, col };
+}
 function reveal(doc) {
+  if (wrapping() && doc === view.doc) {
+    if (geometry?.editorColumns && geometry?.body) {
+      const columns = Math.max(1, geometry.editorColumns);
+      const pos = wrapPosition(doc, columns);
+      doc.wrapTop = scroll(pos.row, doc.wrapTop ?? 0, geometry.body.rows);
+      delete doc.wrapFromLine;
+    }
+    doc.left = 0;
+    return;
+  }
   const { row, col } = layout(doc);
   doc.top = scroll(row, doc.top, geometry?.body.rows ?? 1);
   doc.left = scroll(col, doc.left, geometry?.editorColumns ?? 1);
@@ -1183,6 +1302,7 @@ function scrollWithWheelX(target, delta) {
   const browser = target === columnsView;
   wheel.move(target, 'left', delta, () => {
     if (browser) return columnsView === target ? geometry?.columnMaxLeft ?? 0 : -1;
+    if (wrapping() && (target === view.doc || target?.doc === view.doc)) return -1;
     return (view.doc ?? view) === target ? geometry?.maxLeft ?? 0 : -1;
   });
 }
@@ -1195,7 +1315,7 @@ function scrollWithWheel(surface, delta, lastRow) {
       return surface === treeWheel ? Math.max(0, files.length - geometry.projectRows) : Math.max(0, geometry.gitList.length - geometry.gitRows);
     }
     if (column) return columnsView?.columns.includes(surface) ? Math.max(0, surface.entries.length - geometry.columnRows) : -1;
-    return (view.doc ?? view) === surface ? lastRow : -1;
+    return (view.doc ?? view) === (surface?.doc ?? surface) ? lastRow : -1;
   });
 }
 function diffHoverRow(x, y) {
@@ -1437,7 +1557,7 @@ function click(mouse, frame) {
       scrollWithWheel(inProject ? treeWheel : gitWheel, step);
       return false;
     }
-    if (view.type === 'editor') scrollWithWheel(view.doc, step, layout(view.doc).lines.length - 1);
+    if (view.type === 'editor') scrollWithWheel(scrollTarget(view.doc), step, editorLastRow());
     else if (view.pages) scrollWithWheel(view, step, Math.max(0, view.pages.count - 1));
     else if (view.content) scrollWithWheel(view, step, view.content.length - 1);
     return false;
@@ -1461,6 +1581,7 @@ function click(mouse, frame) {
     if (row >= 0 && file) openChange(file, true);
   } else {
     focus = 'main';
+    if (geometry.wrapButton && inside(geometry.wrapButton)) { toggleWrap(); return true; }
     if (geometry.zoomButton && inside(geometry.zoomButton)) { toggleZoom(); return true; }
     if (geometry.nextButton && inside(geometry.nextButton)) { openNextChange(); return true; }
     if (columnsView?.file && inside(body)) {
@@ -1484,18 +1605,20 @@ function click(mouse, frame) {
           const { doc } = view, { offsets } = layout(doc);
           const row = clamp(line.jump - 1, 0, offsets.length - 1);
           doc.cursor = doc.anchor = offsets[row];
-          doc.top = Math.max(0, row - Math.floor(body.rows / 3));
+          if (wrapping()) {
+            doc.wrapFromLine = Math.max(0, row - Math.floor(body.rows / 3));
+            doc.wrapTop = undefined;
+          } else doc.top = Math.max(0, row - Math.floor(body.rows / 3));
           doc.left = 0;
         }
       }
       return true;
     }
     if (!columnsView && view.type === 'editor' && y >= body.y && y < body.y + body.rows) {
-      const { doc } = view, { lines, offsets } = layout(doc);
+      const { doc } = view, { offsets } = layout(doc);
       view.editing = true;
-      const line = clamp(doc.top + y - body.y, 0, lines.length - 1);
-      const col = Math.max(0, x - gutter + doc.left);
-      const offset = offsets[line] + indexAt(lines[line], col);
+      const hit = editorHit(doc, body, gutter, x, y);
+      const { line, col, offset } = hit;
       if ((mouseAlt || altHeld) && x >= gutter) {
         multiClick.count = 0;
         doc.cursor = doc.anchor = offset;
@@ -1525,6 +1648,25 @@ function selectEditorClick(doc, offset, line) {
 }
 
 function textDropTarget(doc, move, body, gutter, x, y) {
+  if (wrapping() && doc === view.doc) {
+    const columns = Math.max(1, geometry?.editorColumns ?? 1);
+    const data = wrapLayout(doc, columns);
+    const position = (doc.wrapTop ?? 0) + y - body.y;
+    if (move.linewise && position >= data.rows.length) {
+      return { offset: doc.value.length, row: data.rows.length - 1, col: 0, after: true, wrapped: true };
+    }
+    const visual = clamp(position, 0, data.rows.length - 1);
+    const segment = data.rows[visual], line = data.lines[segment.line];
+    const value = line.slice(segment.start, segment.end);
+    const index = move.linewise ? 0 : indexAt(value, Math.max(0, x - gutter));
+    return {
+      offset: data.offsets[segment.line] + segment.start + index,
+      row: visual,
+      line: segment.line,
+      col: move.linewise ? 0 : widthOf(display(value.slice(0, index))),
+      wrapped: true,
+    };
+  }
   const { lines, offsets } = layout(doc);
   const position = doc.top + y - body.y;
   if (move.linewise && position >= lines.length) return { offset: doc.value.length, row: lines.length - 1, after: true };
@@ -1536,10 +1678,10 @@ function textDropTarget(doc, move, body, gutter, x, y) {
 function drawTextDrop(frame, doc, body, gutter, width) {
   const move = textDrag.move, target = move.target;
   if (!target || target.offset >= Math.min(doc.cursor, doc.anchor) && target.offset <= Math.max(doc.cursor, doc.anchor)) return;
-  const y = body.y + target.row - doc.top;
+  const y = body.y + target.row - (target.wrapped ? doc.wrapTop ?? 0 : doc.top);
   if (y < body.y || y >= body.y + body.rows) return;
   if (move.linewise) text(frame, gutter, y, (target.after ? '▁' : '▔').repeat(width), { fg: C.mint, bg: C.canvas });
-  else text(frame, gutter + clamp(target.col - doc.left, 0, width - 1), y, '▏', { fg: C.mint, bg: C.canvas });
+  else text(frame, gutter + clamp(target.wrapped ? target.col : target.col - doc.left, 0, width - 1), y, '▏', { fg: C.mint, bg: C.canvas });
   frame.cursor = null;
 }
 
@@ -1566,9 +1708,15 @@ function handleTextDrag(mouse, body, gutter) {
     } else if (drag.move && !drag.move.active) selectEditorClick(doc, drag.move.offset, drag.move.line);
     return true;
   }
-  const { lines } = layout(doc);
-  if (y < body.y) doc.top = Math.max(0, doc.top - 1);
-  else if (y >= body.y + body.rows) doc.top = Math.min(doc.top + 1, Math.max(0, lines.length - body.rows));
+  if (wrapping() && doc === view.doc) {
+    const total = editorWrapData(doc).rows.length;
+    if (y < body.y) doc.wrapTop = Math.max(0, (doc.wrapTop ?? 0) - 1);
+    else if (y >= body.y + body.rows) doc.wrapTop = Math.min((doc.wrapTop ?? 0) + 1, Math.max(0, total - body.rows));
+  } else {
+    const { lines } = layout(doc);
+    if (y < body.y) doc.top = Math.max(0, doc.top - 1);
+    else if (y >= body.y + body.rows) doc.top = Math.min(doc.top + 1, Math.max(0, lines.length - body.rows));
+  }
   if (drag.move) {
     if (drag.move.x !== x || drag.move.y !== y) drag.move.active = true;
     if (drag.move.active) drag.move.target = textDropTarget(doc, drag.move, body, gutter, x, y);
@@ -1578,6 +1726,17 @@ function handleTextDrag(mouse, body, gutter) {
 }
 
 function updateRectangle(doc, rectangle, body, gutter, x, y) {
+  if (wrapping() && doc === view.doc) {
+    const columns = Math.max(1, geometry?.editorColumns ?? 1);
+    const data = wrapLayout(doc, columns);
+    const visual = clamp((doc.wrapTop ?? 0) + y - body.y, 0, data.rows.length - 1);
+    const segment = data.rows[visual], line = data.lines[segment.line];
+    const index = indexAt(line.slice(segment.start, segment.end), Math.max(0, x - gutter));
+    rectangle.endRow = segment.line;
+    rectangle.endCol = widthOf(display(line.slice(0, segment.start + index)));
+    doc.anchor = doc.cursor = data.offsets[segment.line] + segment.start + index;
+    return;
+  }
   const { lines, offsets } = layout(doc);
   rectangle.endRow = clamp(doc.top + y - body.y, 0, lines.length - 1);
   rectangle.endCol = Math.max(0, x - gutter + doc.left);
@@ -2305,6 +2464,27 @@ function toggleZoom() {
   zoomed = !zoomed;
   if (zoomed) focus = 'main';
 }
+function toggleWrap() {
+  if (columnsView || view.type !== 'editor' || !view.doc) return;
+  const { doc } = view;
+  stopWheel();
+  horizontalDrag = undefined;
+  wordWrap = !wordWrap;
+  if (wordWrap) {
+    doc.left = 0;
+    doc.wrapFromLine = doc.top;
+    doc.wrapTop = undefined;
+  } else {
+    if (doc.wrapTop !== undefined && geometry?.editorColumns) {
+      const data = wrapLayout(doc, Math.max(1, geometry.editorColumns));
+      doc.top = data.rows[clamp(doc.wrapTop, 0, data.rows.length - 1)]?.line ?? doc.top;
+    }
+    doc.wrapTop = undefined;
+    delete doc.wrapFromLine;
+    doc.left = 0;
+    for (const cached of docs.values()) { delete cached.wrapTop; delete cached.wrapFromLine; }
+  }
+}
 function togglePrefix() {
   cancelDividerDrag();
   prefixMode = !prefixMode;
@@ -2316,7 +2496,8 @@ function requestQuit() {
   else app.exit();
 }
 function applyEditorKey(key, frame) {
-  if (!edit(view.doc, key, frame.copy, clipboard)) return false;
+  const wrapColumns = wrapping() && geometry?.editorColumns ? geometry.editorColumns : undefined;
+  if (!edit(view.doc, key, frame.copy, clipboard, wrapColumns)) return false;
   message = '';
   reveal(view.doc);
   return true;
@@ -2371,6 +2552,7 @@ function showMatch(state, index) {
   focus = 'main';
   state.view.editing = true;
   reveal(doc);
+  if (wrapping() && doc === view.doc) return;
   const columns = geometry?.editorColumns ?? 1;
   const { row, col } = layout(doc);
   if (menuVisible()) doc.top = scroll(row, doc.top, geometry?.body.rows ?? 1);
@@ -2451,7 +2633,7 @@ function startSearch(query = '', open = true, direction = 0, origin) {
   const saved = { top: surface.top, left: surface.left };
   let source, offsets, content;
   if (doc) {
-    Object.assign(saved, { cursor: doc.cursor, anchor: doc.anchor });
+    Object.assign(saved, { cursor: doc.cursor, anchor: doc.anchor, wrapTop: doc.wrapTop, wrapFromLine: doc.wrapFromLine });
     source = doc.value;
   } else if (!view.pages) {
     content = view.content;
@@ -2604,7 +2786,10 @@ function jumpToPrompt() {
   if (!line || view.type !== 'editor') return;
   view.editing = true;
   const row = gotoLine(view.doc, line);
-  view.doc.top = Math.max(0, row - Math.floor((geometry?.body.rows ?? 6) / 3));
+  if (wrapping()) {
+    view.doc.wrapFromLine = Math.max(0, row - Math.floor((geometry?.body.rows ?? 6) / 3));
+    view.doc.wrapTop = undefined;
+  } else view.doc.top = Math.max(0, row - Math.floor((geometry?.body.rows ?? 6) / 3));
 }
 
 function keys(key, frame) {
@@ -2824,8 +3009,11 @@ function superArrow(name, shift) {
   if (view.type !== 'editor' || conflict || columnsView) return;
   const { doc } = view;
   const { lines, offsets, row } = layout(doc);
+  const visual = wrapping() && (name === 'left' || name === 'right')
+    ? wrapPosition(doc, Math.max(1, geometry?.editorColumns ?? 1)) : undefined;
   const next = name === 'up' ? 0 : name === 'down' ? doc.value.length
-    : name === 'left' ? offsets[row] : offsets[row] + lines[row].length;
+    : name === 'left' ? offsets[row] + (visual ? visual.lineStart : 0)
+    : offsets[row] + (visual ? visual.lineEnd : lines[row].length);
   view.editing = true;
   doc.cursor = next;
   if (!shift) doc.anchor = next;

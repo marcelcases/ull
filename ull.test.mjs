@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, rmSync, renameSync, readdirSync, writeFileSync,
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createKeyReader, createTestApp, text } from 'tui';
-import { drawCorners, drawFilterIcon } from './corners.mjs';
+import { drawCorners, drawFilterIcon, drawWrapIcon } from './corners.mjs';
 import { edit, indexAt, readDocument, syncDocument, saveDocument, SaveConflict, redo, reindent, selectWord, selectLine, gotoLine, moveSelection, nextWord, previousWord } from './editor.mjs';
 import { projectPathLabel, scanProject, git, ignoredPaths, diff, parseStatus, gitStatusLabel, tree } from './project.mjs';
 import { groupChanges, mergeChanges, sortChanges, parsePatch, visiblePatch, createInbox, createLocalChanges } from './review.mjs';
@@ -868,6 +868,16 @@ test('the filter button draws its bars as one image and leaves the cells alone o
   assert.ok(graphics.cell(3, 1).text.startsWith(placeholder));
   assert.ok(!plain.cell(2, 1).text.startsWith(placeholder));
   assert.ok(!plain.cell(3, 1).text.startsWith(placeholder));
+});
+
+test('the wrap button icon draws as one image and leaves the cells alone otherwise', () => {
+  const view = frame => drawWrapIcon(frame, 2, 1, true, '#23272e', '#e1e6eb');
+  const plain = createTestApp({ view, rows: 3, columns: 6 });
+  const graphics = createTestApp({ view, rows: 3, columns: 6, graphics: true });
+  const placeholder = String.fromCodePoint(0x10eeee);
+  assert.ok(graphics.cell(2, 1).text.startsWith(placeholder));
+  assert.ok(graphics.cell(3, 1).text.startsWith(placeholder));
+  assert.ok(!plain.cell(2, 1).text.startsWith(placeholder));
 });
 
 test('resize guide moves a single image placement without uploading new pixels', () => {

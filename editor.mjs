@@ -106,6 +106,81 @@ export function layout(doc) {
   return data;
 }
 
+const wrapTokens = line => {
+  const tokens = [];
+  for (let i = 0; i < line.length;) {
+    const end = nextCluster(line, i);
+    const raw = line.slice(i, end);
+    tokens.push({ start: i, end, width: widthOf(display(raw)), space: /^\s+$/.test(raw) });
+    i = end;
+  }
+  return tokens;
+};
+
+function wrapLine(line, columns) {
+  if (!line) return [{ start: 0, end: 0, width: 0 }];
+  const tokens = wrapTokens(line), prefix = [0];
+  for (const token of tokens) prefix.push(prefix.at(-1) + token.width);
+  const rows = [];
+  let start = 0;
+  while (start < tokens.length) {
+    let end = start, width = 0, lastBreak = -1, content = false;
+    while (end < tokens.length) {
+      const token = tokens[end];
+      if (width > 0 && width + token.width > columns) {
+        // Hang trailing spaces on a full row instead of giving them a row of their own.
+        if (!token.space || !content) break;
+      }
+      width += token.width;
+      if (token.space) lastBreak = end + 1;
+      else content = true;
+      end++;
+    }
+    const stop = end < tokens.length && lastBreak > start ? lastBreak : end;
+    rows.push({ start: tokens[start].start, end: tokens[stop - 1].end, width: prefix[stop] - prefix[start] });
+    start = stop;
+  }
+  return rows;
+}
+
+// Wrap visual rows never alter the document; each row is a slice of one logical line.
+export function wrapLayout(doc, columns) {
+  const width = Math.max(1, Math.floor(columns) || 1);
+  if (doc.wrapData?.value === doc.value && doc.wrapData.columns === width) return doc.wrapData;
+  const { lines, offsets } = layout(doc);
+  const rows = [], lineFirst = [], lineRowCount = [];
+  for (let line = 0; line < lines.length; line++) {
+    lineFirst.push(rows.length);
+    const wrapped = wrapLine(lines[line], width);
+    for (const row of wrapped) rows.push({ line, ...row });
+    lineRowCount.push(wrapped.length);
+  }
+  return doc.wrapData = { value: doc.value, columns: width, lines, offsets, rows, lineFirst, lineRowCount };
+}
+
+export function wrapPosition(doc, columns, offset = doc.cursor) {
+  const data = wrapLayout(doc, columns);
+  const at = Math.max(0, Math.min(offset, doc.value.length));
+  const line = rowAt(data.offsets, at), lineStart = data.offsets[line];
+  const rel = at - lineStart, first = data.lineFirst[line], count = data.lineRowCount[line];
+  let row = first;
+  for (let i = 0; i < count; i++) {
+    const candidate = data.rows[first + i];
+    if (rel < candidate.end || i === count - 1) { row = first + i; break; }
+  }
+  const segment = data.rows[row];
+  const from = segment.start, to = Math.max(from, Math.min(rel, segment.end));
+  return { row, col: widthOf(display(data.lines[line].slice(from, to))), line, lineStart: segment.start, lineEnd: segment.end };
+}
+
+export function wrapOffset(doc, columns, row, cell) {
+  const data = wrapLayout(doc, columns);
+  const segment = data.rows[Math.max(0, Math.min(row, data.rows.length - 1))];
+  const line = data.lines[segment.line];
+  return data.offsets[segment.line] + segment.start +
+    indexAt(line.slice(segment.start, segment.end), Math.max(0, cell));
+}
+
 // A normal keystroke changes one line. Keep prior arrays immutable for syntax jobs and undo.
 function spliceText(doc, start, removed, text) {
   const cached = doc.layoutValue === doc.value && doc.layoutData;
@@ -354,7 +429,7 @@ function editRectangle(doc, key, copy) {
   return true;
 }
 
-export function edit(doc, key, copy, clipboard) {
+export function edit(doc, key, copy, clipboard, wrapColumns) {
   const writeClipboard = (text, line = false) => {
     if (clipboard) clipboard.line = line ? text : undefined;
     copy?.(text);
@@ -392,16 +467,26 @@ export function edit(doc, key, copy, clipboard) {
     return true;
   } else if (['left', 'right', 'up', 'down', 'home', 'end'].includes(name)) {
     const { lines, offsets, row, col } = layout(doc);
+    const wrapped = wrapColumns > 0 && ['up', 'down', 'home', 'end'].includes(name);
+    const visual = wrapped ? wrapPosition(doc, wrapColumns, cursor) : undefined;
     let next = cursor;
     if (name === 'left') next = !shift && lo !== hi ? lo : previous(value, cursor);
     if (name === 'right') next = !shift && lo !== hi ? hi : cursor >= value.length ? cursor : value[cursor] === '\n' ? cursor + 1 : nextCluster(value, cursor);
-    if (name === 'home') next = ctrl ? 0 : offsets[row];
-    if (name === 'end') next = ctrl ? value.length : offsets[row] + lines[row].length;
+    if (name === 'home') next = ctrl ? 0 : wrapped ? offsets[row] + visual.lineStart : offsets[row];
+    if (name === 'end') next = ctrl ? value.length : wrapped ? offsets[row] + visual.lineEnd : offsets[row] + lines[row].length;
     if (name === 'up' || name === 'down') {
-      const target = Math.max(0, Math.min(lines.length - 1, row + (name === 'up' ? -1 : 1)));
-      next = target === row && name === 'down'
-        ? offsets[row] + lines[row].length
-        : offsets[target] + indexAt(lines[target], col);
+      if (wrapped) {
+        const data = wrapLayout(doc, wrapColumns);
+        const target = Math.max(0, Math.min(data.rows.length - 1, visual.row + (name === 'up' ? -1 : 1)));
+        next = target === visual.row && name === 'down'
+          ? offsets[row] + lines[row].length
+          : wrapOffset(doc, wrapColumns, target, visual.col);
+      } else {
+        const target = Math.max(0, Math.min(lines.length - 1, row + (name === 'up' ? -1 : 1)));
+        next = target === row && name === 'down'
+          ? offsets[row] + lines[row].length
+          : offsets[target] + indexAt(lines[target], col);
+      }
     }
     if ((ctrl || alt) && (name === 'left' || name === 'right')) {
       next = name === 'left' ? previousWord(value, cursor) : nextWord(value, cursor);

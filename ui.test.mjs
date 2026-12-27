@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { orderedRange, readerMouse } from './ui/reader.mjs';
 import { wheelMotion } from './ui/motion.mjs';
 import { pagedText } from './pages.mjs';
-import { edit, layout, readDocument, redo } from './editor.mjs';
+import { edit, layout, readDocument, redo, wrapLayout, wrapOffset, wrapPosition } from './editor.mjs';
+import { clusterAt, clusterEnd } from 'tui';
 import { layoutColumns } from './ui/layout.mjs';
 
 function reader(t, value) {
@@ -83,4 +84,72 @@ test('viewer wheel advances one line at a time and reverses without overshoot', 
   wheel.move(surface, 'top', -3, () => 100);
   await done.promise;
   assert.deepEqual(frames, [11, 10, 9, 8]);
+});
+
+test('soft word wrap splits visual rows without changing content or splitting graphemes', () => {
+  const value = 'alpha beta gamma\n界界界界\na👩‍💻b\n  lead\n\nlongwordwithoutspaces';
+  const doc = { value, cursor: 0, anchor: 0 };
+  const data = wrapLayout(doc, 8);
+  for (let line = 0; line < data.lines.length; line++) {
+    const rows = data.rows.slice(data.lineFirst[line], data.lineFirst[line] + data.lineRowCount[line]);
+    assert.equal(rows.map(row => data.lines[line].slice(row.start, row.end)).join(''), data.lines[line]);
+  }
+  const rowTexts = (width, line) => {
+    const wrapped = wrapLayout(doc, width);
+    return wrapped.rows.slice(wrapped.lineFirst[line], wrapped.lineFirst[line] + wrapped.lineRowCount[line])
+      .map(row => wrapped.lines[line].slice(row.start, row.end));
+  };
+  assert.deepEqual(rowTexts(8, 0), ['alpha ', 'beta ', 'gamma']);
+  assert.deepEqual(rowTexts(2, 1), ['界', '界', '界', '界']);
+  assert.deepEqual(rowTexts(2, 2), ['a', '👩‍💻', 'b']);
+  assert.deepEqual(rowTexts(8, 5), ['longword', 'withouts', 'paces']);
+  assert.equal(doc.value, value);
+});
+
+test('wrapped cursor mapping round-trips across visual rows and Unicode boundaries', () => {
+  const value = 'alpha beta gamma\n界界x\n\nend';
+  const doc = { value, cursor: 0, anchor: 0 };
+  const columns = 5;
+  const boundaries = [0];
+  for (let i = 0; i < value.length;) {
+    i = value[i] === '\n' ? i + 1 : clusterEnd(clusterAt(value, i));
+    boundaries.push(i);
+  }
+  for (const offset of boundaries) {
+    const pos = wrapPosition(doc, columns, offset);
+    assert.equal(wrapOffset(doc, columns, pos.row, pos.col), offset, `offset ${offset}`);
+  }
+  assert.equal(wrapPosition(doc, 8, 6).row, 1);
+  assert.equal(wrapPosition(doc, 8, 6).col, 0);
+  assert.equal(wrapOffset(doc, 8, 1, 2), 8);
+});
+
+test('wrapped arrows and Home/End navigate visual rows without editing content', () => {
+  const value = 'alpha beta gamma\nsecond';
+  const doc = { value, cursor: 0, anchor: 0, undo: [], redo: [] };
+  const key = name => ({ name, base: '', ctrl: false, alt: false, shift: false });
+  const move = name => assert.equal(edit(doc, key(name), () => {}, undefined, 8), true);
+  move('down');
+  assert.equal(doc.cursor, 6);
+  move('down');
+  assert.equal(doc.cursor, 11);
+  move('down');
+  assert.equal(doc.cursor, 17);
+  move('down');
+  assert.equal(doc.cursor, value.length);
+  doc.cursor = doc.anchor = 2;
+  move('down');
+  assert.equal(doc.cursor, 8);
+  move('down');
+  assert.equal(doc.cursor, 13);
+  move('down');
+  assert.equal(doc.cursor, 19);
+  move('up');
+  assert.equal(doc.cursor, 13);
+  move('home');
+  assert.equal(doc.cursor, 11);
+  move('end');
+  assert.equal(doc.cursor, 16);
+  assert.equal(doc.value, value);
+  assert.deepEqual(doc.undo, []);
 });
