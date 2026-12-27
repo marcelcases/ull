@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.4.6
+
+- Add Ctrl+B W keyboard shortcut for word wrap.
+
 ## v0.4.5
 
 - Add a Wrap button to the editor and disable horizontal scrolling while active.

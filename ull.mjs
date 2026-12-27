@@ -2754,6 +2754,9 @@ function prefixItems(projectVisible = Boolean(geometry?.projectPane.columns)) {
   ];
   if (!singleFile) items.push(['F', 'Filter', 'f', toggleChangeFilter, Boolean(filterReads)],
     ['M', 'Zoom', 'm', toggleZoom, zoomed]);
+  if (!columnsView && view.type === 'editor' && view.doc) {
+    items.push(['W', 'Wrap', 'w', toggleWrap, wordWrap]);
+  }
   if (!columnsView && view.type === 'editor') {
     items.push(['S', 'Save', 's', () => save(view.doc)]);
     if (view.doc.undo.length) items.push(['Z', 'Undo', 'z', frame => applyEditorKey({ name: 'char', base: 'z', ctrl: true }, frame)]);
